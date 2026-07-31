@@ -1,0 +1,7 @@
+streamlit
+requests
+pillow
+pytesseract
+groq
+python-dotenv
+pip-system-certs

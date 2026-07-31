@@ -1,0 +1,117 @@
+"""Simple JSON-file storage layer. No database, no server — just files on disk."""
+
+import json
+from pathlib import Path
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DATA_DIR.mkdir(exist_ok=True)
+
+BOOKS_FILE = DATA_DIR / "books.json"
+PROFILE_FILE = DATA_DIR / "user_profile.json"
+CHAT_FILE = DATA_DIR / "chat_history.json"
+SAVED_MOODS_FILE = DATA_DIR / "saved_moods.json"
+RECS_CACHE_FILE = DATA_DIR / "recommendations_cache.json"
+WISHLIST_FILE = DATA_DIR / "wishlist.json"
+DISLIKES_FILE = DATA_DIR / "disliked_books.json"
+
+DEFAULT_RECS_CACHE = {
+    "fingerprint": None,
+    "generated_at": None,
+    "recommendations": [],
+    "last_error": None,
+}
+
+DEFAULT_PROFILE = {
+    "quiz_complete": False,
+    "quiz_answers": {},
+    "reading_dna": {
+        "primary_genres": [],
+        "preferred_pace": "",
+        "emotional_depth": "",
+        "book_length": "",
+        "favorite_themes": [],
+        "reader_type": "",
+    },
+    "reading_streak_days": 0,
+    "last_read_date": None,
+    "daily_goal_pages": 20,
+    "pages_read_today": 0,
+}
+
+
+def _load(path: Path, default):
+    if not path.exists():
+        _save(path, default)
+        return json.loads(json.dumps(default))
+    with open(path, "r", encoding="utf-8") as f:
+        try:
+            return json.load(f)
+        except json.JSONDecodeError:
+            return json.loads(json.dumps(default))
+
+
+def _save(path: Path, data) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def load_books():
+    return _load(BOOKS_FILE, [])
+
+
+def save_books(books) -> None:
+    _save(BOOKS_FILE, books)
+
+
+def load_profile():
+    profile = _load(PROFILE_FILE, DEFAULT_PROFILE)
+    for key, value in DEFAULT_PROFILE.items():
+        profile.setdefault(key, value)
+    return profile
+
+
+def save_profile(profile) -> None:
+    _save(PROFILE_FILE, profile)
+
+
+def load_chat_history():
+    return _load(CHAT_FILE, [])
+
+
+def save_chat_history(history) -> None:
+    _save(CHAT_FILE, history)
+
+
+def load_saved_moods():
+    return _load(SAVED_MOODS_FILE, [])
+
+
+def save_saved_moods(moods) -> None:
+    _save(SAVED_MOODS_FILE, moods)
+
+
+def load_recommendations_cache():
+    cache = _load(RECS_CACHE_FILE, DEFAULT_RECS_CACHE)
+    for key, value in DEFAULT_RECS_CACHE.items():
+        cache.setdefault(key, value)
+    return cache
+
+
+def save_recommendations_cache(cache) -> None:
+    _save(RECS_CACHE_FILE, cache)
+
+
+def load_wishlist():
+    return _load(WISHLIST_FILE, [])
+
+
+def save_wishlist(items) -> None:
+    _save(WISHLIST_FILE, items)
+
+
+def load_dislikes():
+    return _load(DISLIKES_FILE, [])
+
+
+def save_dislikes(items) -> None:
+    _save(DISLIKES_FILE, items)
