@@ -216,18 +216,18 @@ def _card_controls(rec: dict, key_prefix: str) -> None:
     cols = st.columns(4)
     with cols[0]:
         if already_owned:
-            st.button("✓ In Library", key=f"{key_prefix}_add", disabled=True, width="stretch")
-        elif st.button("+ Add to Library", key=f"{key_prefix}_add", width="stretch"):
+            st.button("✓", key=f"{key_prefix}_add", disabled=True, help="In Library")
+        elif st.button("➕", key=f"{key_prefix}_add", help="Add to Library"):
             library.add_book(rec, status="want_to_read")
             st.rerun()
     with cols[1]:
         if already_wishlisted:
-            st.button("✓ Wishlisted", key=f"{key_prefix}_wish", disabled=True, width="stretch")
-        elif st.button("Wishlist", key=f"{key_prefix}_wish", width="stretch"):
+            st.button("✓", key=f"{key_prefix}_wish", disabled=True, help="Wishlisted")
+        elif st.button("♡", key=f"{key_prefix}_wish", help="Add to Wishlist"):
             wishlist.add_to_wishlist(rec)
             st.rerun()
     with cols[2]:
-        with st.popover("Share", use_container_width=True):
+        with st.popover("🔗", help="Share", use_container_width=False):
             link = rec.get("preview_link")
             if link:
                 st.caption("Copy this link to share:")
@@ -235,7 +235,7 @@ def _card_controls(rec: dict, key_prefix: str) -> None:
             else:
                 st.caption("No shareable link available for this book.")
     with cols[3]:
-        with st.popover("More", use_container_width=True):
+        with st.popover("⋯", help="More", use_container_width=False):
             if st.button("More Like This", key=f"{key_prefix}_more"):
                 _more_like_this(rec)
                 st.rerun()
@@ -261,8 +261,16 @@ def _render_section(title: str, recs: list, key_prefix: str, limit: int, show_lo
 
     _render_gallery(shown)
     for i, rec in enumerate(shown):
-        st.caption(rec.get("reason", ""))
-        _card_controls(rec, key_prefix=f"{key_prefix}_{i}_{rec['google_id']}")
+        book_key = f"{key_prefix}_{i}_{rec['google_id']}"
+        open_key = f"{book_key}_open"
+        if st.button(f"📖 {rec.get('title', 'View')}", key=f"{book_key}_toggle"):
+            st.session_state[open_key] = not st.session_state.get(open_key, False)
+        if st.session_state.get(open_key, False):
+            blurb_col, actions_col = st.columns([2, 3])
+            with blurb_col:
+                st.caption(rec.get("reason", ""))
+            with actions_col:
+                _card_controls(rec, key_prefix=book_key)
 
     if show_load_more and shown_count < len(visible):
         if st.button(f"⬇️ Load {LOAD_MORE_STEP} More", key=f"{key_prefix}_load_more"):
