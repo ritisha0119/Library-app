@@ -4,5 +4,4 @@ __pycache__/
 .env
 data/*.json
 database/raw/
-database/shards/
 database/enriched/
