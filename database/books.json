@@ -1,0 +1,43 @@
+{
+  "generated_at": "2026-08-01T10:57:30",
+  "total_books_imported": 282481,
+  "duplicates_removed": 25114,
+  "final_book_count": 257367,
+  "fields": [
+    "id",
+    "title",
+    "author",
+    "isbn",
+    "isbn13",
+    "all_isbns",
+    "edition_count",
+    "publisher",
+    "publication_year",
+    "language",
+    "page_count",
+    "average_rating",
+    "ratings_count",
+    "text_reviews_count",
+    "cover_url",
+    "genre",
+    "description",
+    "source"
+  ],
+  "shard_size": 20000,
+  "shard_count": 13,
+  "shards": [
+    "shards/books_part_001.json",
+    "shards/books_part_002.json",
+    "shards/books_part_003.json",
+    "shards/books_part_004.json",
+    "shards/books_part_005.json",
+    "shards/books_part_006.json",
+    "shards/books_part_007.json",
+    "shards/books_part_008.json",
+    "shards/books_part_009.json",
+    "shards/books_part_010.json",
+    "shards/books_part_011.json",
+    "shards/books_part_012.json",
+    "shards/books_part_013.json"
+  ]
+}

@@ -1,21 +1,13 @@
 import streamlit as st
 
-from logic import storage
+from logic import onboarding, storage
 
-st.set_page_config(page_title="LoreQ AI", page_icon="📚", layout="wide")
 
-st.title("📚 LoreQ AI")
-st.caption("Where Every Book Finds Its Reader")
+def home_page():
+    st.title("📚 LoreQ AI")
+    st.caption("Where Every Book Finds Its Reader")
 
-profile = storage.load_profile()
-
-if not profile.get("quiz_complete"):
-    st.info(
-        "👋 New here? Take the 4-question Reader Preference Quiz to unlock your "
-        "Reading DNA and personalized recommendations."
-    )
-    st.page_link("pages/1_Quiz.py", label="Take the Quiz", icon="🧬")
-else:
+    profile = storage.load_profile()
     dna = profile["reading_dna"]
     st.subheader("Your Reading DNA")
 
@@ -36,18 +28,39 @@ else:
     c2.metric("Currently Reading", len([b for b in books if b["status"] == "currently_reading"]))
     c3.metric("Books Read", len([b for b in books if b["status"] == "read"]))
 
-    st.page_link("pages/1_Quiz.py", label="Retake the quiz", icon="🧬")
-
-st.divider()
-st.markdown(
-    """
+    st.divider()
+    st.markdown(
+        """
 Use the sidebar to explore:
 - ✨ **Recommendations** — an AI-picked feed of books chosen for your reading taste
-- 🧬 **Quiz** — (re)take your Reading DNA quiz
 - 📚 **Library** — search, add, rate and organize your books
 - 📸 **Scanner** — scan a bookshelf photo to bulk-add books (experimental)
 - 💬 **Companion** — chat with your AI Reading Companion
 - 📊 **Dashboard** — track reading progress, streaks and goals
 - 🎧 **LQMusic** — AI-picked listening moods with one-click Spotify & YouTube searches
 """
+    )
+
+
+profile = storage.load_profile()
+onboarding_active = not profile.get("quiz_complete")
+
+st.set_page_config(
+    page_title="LoreQ AI",
+    page_icon="📚",
+    layout="centered" if onboarding_active else "wide",
+    initial_sidebar_state="collapsed" if onboarding_active else "expanded",
 )
+
+if onboarding_active:
+    st.navigation([st.Page(onboarding.run_onboarding, title="Onboarding")], position="hidden").run()
+else:
+    st.navigation([
+        st.Page(home_page, title="Home", icon="🏠", default=True),
+        st.Page("pages/0_Recommendations.py", title="Recommendations", icon="✨"),
+        st.Page("pages/2_Library.py", title="Library", icon="📚"),
+        st.Page("pages/3_Scanner.py", title="Scanner", icon="📸"),
+        st.Page("pages/4_Companion.py", title="Companion", icon="💬"),
+        st.Page("pages/5_Dashboard.py", title="Dashboard", icon="📊"),
+        st.Page("pages/6_LQMusic.py", title="LQMusic", icon="🎧"),
+    ]).run()

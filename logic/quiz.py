@@ -1,94 +1,112 @@
-"""Reader Preference Quiz (4 questions) and Reading DNA derivation."""
+"""Reading DNA model: the onboarding question data and the pure function that
+turns raw answers into the saved Reading DNA dict (logic/onboarding.py owns
+the screens/flow; this module owns what's being asked and what it means).
+"""
 
-QUESTIONS = [
-    {
-        "key": "genres",
-        "question": "Which genres do you enjoy most? (pick up to 3)",
-        "type": "multiselect",
-        "options": ["Fantasy", "Mystery", "Romance", "Sci-Fi", "Thriller",
-                    "Historical Fiction", "Horror", "Non-fiction"],
-        "max_choices": 3,
-    },
-    {
-        "key": "pace",
-        "question": "What pace do you like your books to move at?",
-        "type": "select",
-        "options": ["Fast-paced", "Steady", "Slow & immersive"],
-    },
-    {
-        "key": "draw",
-        "question": "What usually pulls you into a story?",
-        "type": "select",
-        "options": [
-            "Big emotions & feelings",
-            "Plot twists & mystery",
-            "Big ideas & world-building",
-            "Humor & light-heartedness",
-        ],
-    },
-    {
-        "key": "length",
-        "question": "What's your ideal book length?",
-        "type": "select",
-        "options": ["Short (under 250 pages)", "Medium (250-450 pages)", "Long (450+ pages)"],
-    },
+GENRE_OPTIONS = [
+    {"label": "Romance", "icon": "❤️"},
+    {"label": "Thriller & Mystery", "icon": "🔪"},
+    {"label": "Fantasy", "icon": "🐉"},
+    {"label": "Science Fiction", "icon": "🚀"},
+    {"label": "Horror", "icon": "😱"},
+    {"label": "Comedy", "icon": "😂"},
+    {"label": "Emotional", "icon": "🥹"},
+    {"label": "Adventure", "icon": "🌍"},
+    {"label": "Classics", "icon": "📖"},
+    {"label": "Crime", "icon": "🕵️"},
+    {"label": "Historical Fiction", "icon": "🏛️"},
+    {"label": "Literary Fiction", "icon": "✍️"},
+    {"label": "Self Help", "icon": "🧘"},
+    {"label": "Business & Finance", "icon": "💼"},
+    {"label": "Psychology", "icon": "🧠"},
+    {"label": "Science", "icon": "🔬"},
+    {"label": "History", "icon": "📜"},
+    {"label": "Philosophy", "icon": "🌐"},
 ]
 
-_GENRE_THEMES = {
-    "Fantasy": ["Magic", "Found Family", "Epic Quests"],
-    "Mystery": ["Mystery", "Secrets", "Twists"],
-    "Romance": ["Found Family", "Slow Burn", "Second Chances"],
-    "Sci-Fi": ["Technology", "Future Worlds", "Big Ideas"],
-    "Thriller": ["Suspense", "Twists", "High Stakes"],
-    "Historical Fiction": ["War & Survival", "Real Events", "Coming of Age"],
-    "Horror": ["Fear", "The Unknown", "Survival"],
-    "Non-fiction": ["Real Life", "Self Growth", "Big Ideas"],
-}
+ELEMENT_OPTIONS = [
+    {"label": "Romance & Chemistry", "icon": "❤️"},
+    {"label": "Plot Twists", "icon": "😲"},
+    {"label": "Strong Characters", "icon": "👥"},
+    {"label": "World-building", "icon": "🌍"},
+    {"label": "Emotional Moments", "icon": "🥹"},
+    {"label": "Fast-paced Action", "icon": "⚡"},
+    {"label": "Mystery & Suspense", "icon": "🔍"},
+    {"label": "Beautiful Writing", "icon": "🖋️"},
+    {"label": "Thought-provoking Ideas", "icon": "🧠"},
+    {"label": "Humor", "icon": "😂"},
+]
 
-_DRAW_TO_DEPTH = {
-    "Big emotions & feelings": "High",
-    "Plot twists & mystery": "Medium",
-    "Big ideas & world-building": "Medium",
-    "Humor & light-heartedness": "Low",
+MOOD_OPTIONS = [
+    {"label": "Cozy & Comforting", "icon": "😌"},
+    {"label": "Romantic", "icon": "❤️"},
+    {"label": "Dark & Intense", "icon": "😈"},
+    {"label": "Mind-bending", "icon": "🌀"},
+    {"label": "Emotional", "icon": "🥹"},
+    {"label": "Epic Adventure", "icon": "⚔️"},
+    {"label": "Suspenseful", "icon": "😰"},
+    {"label": "Funny", "icon": "😂"},
+    {"label": "I read anything", "icon": "📚"},
+]
+
+_MOOD_TO_DEPTH = {
+    "Cozy & Comforting": "Low",
+    "Romantic": "Medium",
+    "Dark & Intense": "High",
+    "Mind-bending": "High",
+    "Emotional": "High",
+    "Epic Adventure": "Medium",
+    "Suspenseful": "Medium",
+    "Funny": "Low",
+    "I read anything": "Medium",
 }
 
 _READER_TYPES = {
-    ("Fantasy", "Fast-paced"): "The Curious Explorer",
-    ("Fantasy", "Slow & immersive"): "The World Wanderer",
-    ("Mystery", "Fast-paced"): "The Puzzle Solver",
-    ("Romance", "Slow & immersive"): "The Hopeless Romantic",
-    ("Sci-Fi", "Steady"): "The Visionary",
-    ("Thriller", "Fast-paced"): "The Thrill Seeker",
-    ("Horror", "Fast-paced"): "The Fearless Reader",
-    ("Non-fiction", "Steady"): "The Lifelong Learner",
+    "Romance": "The Hopeless Romantic",
+    "Thriller & Mystery": "The Puzzle Solver",
+    "Fantasy": "The World Wanderer",
+    "Science Fiction": "The Visionary",
+    "Horror": "The Fearless Reader",
+    "Comedy": "The Joy Seeker",
+    "Emotional": "The Deep Feeler",
+    "Adventure": "The Curious Explorer",
+    "Classics": "The Timeless Reader",
+    "Crime": "The Detective",
+    "Historical Fiction": "The Time Traveler",
+    "Literary Fiction": "The Storyteller's Scholar",
+    "Self Help": "The Growth Seeker",
+    "Business & Finance": "The Strategist",
+    "Psychology": "The Mind Reader",
+    "Science": "The Knowledge Hunter",
+    "History": "The Chronicler",
+    "Philosophy": "The Deep Thinker",
 }
-
-_DEFAULT_READER_TYPE = "The Curious Explorer"
+_DEFAULT_READER_TYPE = "The Curious Reader"
 
 
 def build_reading_dna(answers: dict) -> dict:
+    """answers: {"genres": [...up to 3], "elements": [...up to 3],
+    "mood": "single string", "books": [{"title","author","cover_url","google_id"}...]}."""
     genres = answers.get("genres") or []
-    pace = answers.get("pace") or "Steady"
-    draw = answers.get("draw") or "Plot twists & mystery"
-    length = answers.get("length") or "Medium (250-450 pages)"
+    elements = answers.get("elements") or []
+    mood = answers.get("mood") or ""
+    books = answers.get("books") or []
 
-    themes = []
-    for g in genres:
-        for t in _GENRE_THEMES.get(g, []):
-            if t not in themes:
-                themes.append(t)
-    themes = themes[:5]
-
-    top_genre = genres[0] if genres else "Fantasy"
-    reader_type = _READER_TYPES.get((top_genre, pace), _DEFAULT_READER_TYPE)
-
-    book_length = length.split(" ")[0]
+    top_genre = genres[0] if genres else None
 
     return {
+        # Existing shape logic/taste_profile.py and logic/recommendation_engine.py
+        # already depend on -- kept so the recommendation pipeline needs no
+        # second migration. preferred_pace/book_length have no equivalent
+        # question in this quiz anymore, so they're left empty.
         "primary_genres": genres,
-        "preferred_pace": pace,
-        "emotional_depth": _DRAW_TO_DEPTH.get(draw, "Medium"),
-        "book_length": book_length,
-        "favorite_themes": themes,
-        "reader_type": reader_type,
+        "preferred_pace": "",
+        "emotional_depth": _MOOD_TO_DEPTH.get(mood, "Medium"),
+        "book_length": "",
+        "favorite_themes": elements,
+        "reader_type": _READER_TYPES.get(top_genre, _DEFAULT_READER_TYPE),
+        # New signal this quiz collects that the old one didn't.
+        "favorite_elements": elements,
+        "reading_mood": mood,
+        "favorite_books": books,
     }

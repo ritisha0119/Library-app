@@ -1,19 +1,34 @@
 """AI mood generation for LQMusic — turns a book's title/author/genre/description
 into a handful of named listening moods (mood name + short description + search
-keywords), using the Groq LLM. No Spotify/YouTube API involved — moods are just
-turned into public search links (see logic/music_links.py).
+keywords), using an LLM via OpenRouter (https://openrouter.ai). No Spotify/YouTube
+API involved — moods are just turned into public search links (see
+logic/music_links.py).
+
+Migrated from Groq to OpenRouter -- this is the only file in the app that uses
+OpenRouter; everywhere else (recommendation engine, enrichment, Companion)
+still uses Groq directly, unchanged.
 """
 
 import json
 import os
 import re
 
+import requests
 from dotenv import load_dotenv
-from groq import Groq
 
 load_dotenv()
 
-MODEL = "llama-3.3-70b-versatile"
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+MODEL = "meta-llama/llama-3.3-70b-instruct"
+
+_last_error = None
+
+
+def get_last_error():
+    """Returns a human-readable message for the most recent failed
+    generate_moods/regenerate_one_mood call, or None."""
+    return _last_error
+
 
 PROMPT_TEMPLATE = """You are a music supervisor picking listening moods to go with a book, \
 the way a reader might build a playlist to match its atmosphere.
@@ -62,14 +77,7 @@ Respond with ONLY valid JSON in this exact shape, nothing else, no markdown fenc
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("GROQ_API_KEY"))
-
-
-def _client():
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        return None
-    return Groq(api_key=api_key)
+    return bool(os.environ.get("OPENROUTER_API_KEY"))
 
 
 def _extract_json_object(text: str) -> str:
@@ -101,12 +109,58 @@ def _clean_mood(m):
     return {"label": label, "description": description, "search_terms": terms}
 
 
-def generate_moods(book: dict, count: int = 5, fresh: bool = False):
-    """Returns a list of {'label', 'description', 'search_terms'} dicts, or []."""
-    client = _client()
-    if client is None:
-        return []
+def _call_openrouter(prompt: str, temperature: float, max_tokens: int):
+    """Returns the parsed JSON dict from the model, or None (with
+    `_last_error` set) on any failure -- missing key, network error, rate
+    limit, or a malformed response. Shared by generate_moods and
+    regenerate_one_mood so there's one place that talks to OpenRouter."""
+    global _last_error
+    _last_error = None
 
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
+        _last_error = "Add OPENROUTER_API_KEY to .env to generate AI moods."
+        return None
+
+    try:
+        resp = requests.post(
+            OPENROUTER_URL,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": MODEL,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "response_format": {"type": "json_object"},
+                "messages": [{"role": "user", "content": prompt}],
+            },
+            timeout=30,
+        )
+    except requests.RequestException as exc:
+        _last_error = f"Couldn't reach OpenRouter: {exc}"
+        return None
+
+    if resp.status_code == 429:
+        _last_error = "OpenRouter's rate limit was hit. Try again in a moment."
+        return None
+    if resp.status_code != 200:
+        try:
+            message = resp.json().get("error", {}).get("message", resp.text[:200])
+        except ValueError:
+            message = resp.text[:200]
+        _last_error = f"OpenRouter request failed ({resp.status_code}): {message}"
+        return None
+
+    try:
+        content = resp.json()["choices"][0]["message"]["content"]
+        return json.loads(_extract_json_object(content))
+    except (KeyError, IndexError, ValueError) as exc:
+        _last_error = f"OpenRouter returned an unexpected response: {exc}"
+        return None
+
+
+def generate_moods(book: dict, count: int = 5, fresh: bool = False):
+    """Returns a list of {'label', 'description', 'search_terms'} dicts, or [].
+    On failure, sets `_last_error` (see `get_last_error`)."""
     variety_instruction = (
         "Give a different, less obvious set of moods than the most predictable choices."
         if fresh else ""
@@ -120,16 +174,8 @@ def generate_moods(book: dict, count: int = 5, fresh: bool = False):
         variety_instruction=variety_instruction,
     )
 
-    try:
-        response = client.chat.completions.create(
-            model=MODEL,
-            temperature=0.9 if fresh else 0.6,
-            max_tokens=1200,
-            response_format={"type": "json_object"},
-            messages=[{"role": "user", "content": prompt}],
-        )
-        parsed = json.loads(_extract_json_object(response.choices[0].message.content))
-    except Exception:
+    parsed = _call_openrouter(prompt, temperature=0.9 if fresh else 0.6, max_tokens=1200)
+    if not isinstance(parsed, dict):
         return []
 
     moods = parsed.get("moods", [])
@@ -141,11 +187,8 @@ def generate_moods(book: dict, count: int = 5, fresh: bool = False):
 
 
 def regenerate_one_mood(book: dict, existing_labels: list):
-    """Returns a single new {'label', 'description', 'search_terms'} dict, or None."""
-    client = _client()
-    if client is None:
-        return None
-
+    """Returns a single new {'label', 'description', 'search_terms'} dict, or
+    None. On failure, sets `_last_error` (see `get_last_error`)."""
     prompt = REGENERATE_ONE_TEMPLATE.format(
         title=book.get("title", "Unknown title"),
         author=book.get("author", "Unknown author"),
@@ -154,16 +197,8 @@ def regenerate_one_mood(book: dict, existing_labels: list):
         existing_labels=", ".join(existing_labels) or "none",
     )
 
-    try:
-        response = client.chat.completions.create(
-            model=MODEL,
-            temperature=0.9,
-            max_tokens=400,
-            response_format={"type": "json_object"},
-            messages=[{"role": "user", "content": prompt}],
-        )
-        parsed = json.loads(_extract_json_object(response.choices[0].message.content))
-    except Exception:
+    parsed = _call_openrouter(prompt, temperature=0.9, max_tokens=400)
+    if not isinstance(parsed, dict):
         return None
 
     return _clean_mood(parsed)

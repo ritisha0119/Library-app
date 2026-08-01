@@ -58,3 +58,35 @@ def search_books(query: str, max_results: int = 5):
             "published_date": str(doc.get("first_publish_year", "")),
         })
     return results
+
+
+def get_description(title: str, author: str) -> str:
+    """Looks up a work on Open Library and returns its description, if any.
+    Used as the second-choice blurb source when Google Books has none —
+    search.json (used above) doesn't include descriptions, so this needs a
+    separate lookup against the matched work's detail endpoint."""
+    query = f"{title} {author}".strip()
+    if not query:
+        return ""
+
+    try:
+        resp = requests.get(SEARCH_URL, params={"q": query, "limit": 1}, timeout=10)
+        resp.raise_for_status()
+        docs = resp.json().get("docs", [])
+    except (requests.RequestException, ValueError):
+        return ""
+
+    key = docs[0].get("key") if docs else None
+    if not key:
+        return ""
+
+    try:
+        work_resp = requests.get(f"https://openlibrary.org{key}.json", timeout=10)
+        work_resp.raise_for_status()
+        description = work_resp.json().get("description", "")
+    except (requests.RequestException, ValueError):
+        return ""
+
+    if isinstance(description, dict):
+        return description.get("value", "") or ""
+    return description or ""
