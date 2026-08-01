@@ -1,4 +1,12 @@
+import os
+
 import streamlit as st
+
+try:
+    for _key, _value in st.secrets.items():
+        os.environ.setdefault(_key, str(_value))
+except Exception:
+    pass
 
 from logic import onboarding, storage
 
