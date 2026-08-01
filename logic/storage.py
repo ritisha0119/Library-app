@@ -13,6 +13,7 @@ SAVED_MOODS_FILE = DATA_DIR / "saved_moods.json"
 RECS_CACHE_FILE = DATA_DIR / "recommendations_cache.json"
 WISHLIST_FILE = DATA_DIR / "wishlist.json"
 DISLIKES_FILE = DATA_DIR / "disliked_books.json"
+JOURNAL_FILE = DATA_DIR / "journal.json"
 
 DEFAULT_RECS_CACHE = {
     "fingerprint": None,
@@ -36,6 +37,8 @@ DEFAULT_PROFILE = {
     "last_read_date": None,
     "daily_goal_pages": 20,
     "pages_read_today": 0,
+    "current_goal_book_id": None,
+    "current_goal_target_date": None,
 }
 
 
@@ -115,3 +118,11 @@ def load_dislikes():
 
 def save_dislikes(items) -> None:
     _save(DISLIKES_FILE, items)
+
+
+def load_journal_entries():
+    return _load(JOURNAL_FILE, [])
+
+
+def save_journal_entries(entries) -> None:
+    _save(JOURNAL_FILE, entries)

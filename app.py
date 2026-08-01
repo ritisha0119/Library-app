@@ -44,7 +44,7 @@ Use the sidebar to explore:
 - 📚 **Library** — search, add, rate and organize your books
 - 📸 **Scanner** — scan a bookshelf photo to bulk-add books (experimental)
 - 💬 **Companion** — chat with your AI Reading Companion
-- 📊 **Dashboard** — track reading progress, streaks and goals
+- 📊 **Reading Journey** — your current goal, streak, reflections and milestones
 - 🎧 **LQMusic** — AI-picked listening moods with one-click Spotify & YouTube searches
 """
     )
@@ -69,6 +69,7 @@ else:
         st.Page("pages/2_Library.py", title="Library", icon="📚"),
         st.Page("pages/3_Scanner.py", title="Scanner", icon="📸"),
         st.Page("pages/4_Companion.py", title="Companion", icon="💬"),
-        st.Page("pages/5_Dashboard.py", title="Dashboard", icon="📊"),
+        st.Page("pages/5_Dashboard.py", title="Reading Journey", icon="📊"),
         st.Page("pages/6_LQMusic.py", title="LQMusic", icon="🎧"),
+        st.Page("pages/7_Reading_Journal.py", title="Reading Journal", icon="📔", visibility="hidden"),
     ]).run()
