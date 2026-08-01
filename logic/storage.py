@@ -43,14 +43,24 @@ DEFAULT_PROFILE = {
 
 
 def _load(path: Path, default):
+    """Reads a JSON file, falling back to (and re-saving) a fresh copy of
+    `default` if the file is missing, has malformed JSON, or -- the case
+    that slipped through before -- contains syntactically valid JSON of the
+    wrong shape (e.g. `null` or `[]` where a profile dict is expected,
+    which crashed every caller with an AttributeError/TypeError instead of
+    a clean, self-healing recovery)."""
     if not path.exists():
         _save(path, default)
         return json.loads(json.dumps(default))
     with open(path, "r", encoding="utf-8") as f:
         try:
-            return json.load(f)
+            data = json.load(f)
         except json.JSONDecodeError:
-            return json.loads(json.dumps(default))
+            data = None
+    if not isinstance(data, type(default)):
+        data = json.loads(json.dumps(default))
+        _save(path, data)
+    return data
 
 
 def _save(path: Path, data) -> None:
