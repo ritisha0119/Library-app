@@ -274,10 +274,15 @@ def _update_progress_dialog(goal: dict) -> None:
     @st.dialog("Update Progress")
     def _dialog():
         st.markdown(f"<b>{html_lib.escape(book['title'])}</b>", unsafe_allow_html=True)
-        max_val = goal["total_pages"] if goal["total_pages"] else 100000
+        total_pages = goal["total_pages"]
+        if not total_pages:
+            st.caption("This book's page count wasn't captured when it was added — enter it to track progress as a percentage.")
+            total_pages = int(st.number_input("Total Pages", min_value=1, max_value=100000, value=300))
+        max_val = total_pages if total_pages else 100000
         new_page = st.number_input("Current Page", min_value=0, max_value=max_val, value=min(goal["progress_pages"], max_val))
         if st.button("Save", key="ry_progress_save", width="stretch"):
-            result = dashboard.update_goal_progress(book["id"], int(new_page))
+            corrected_total = total_pages if not goal["total_pages"] else None
+            result = dashboard.update_goal_progress(book["id"], int(new_page), total_pages=corrected_total)
             if result.get("completed"):
                 st.session_state["ry_just_completed"] = result
             st.rerun()

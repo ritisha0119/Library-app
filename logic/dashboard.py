@@ -93,16 +93,24 @@ def clear_reading_goal() -> None:
     storage.save_profile(profile)
 
 
-def update_goal_progress(book_id: str, new_page: int) -> dict:
+def update_goal_progress(book_id: str, new_page: int, total_pages: int | None = None) -> dict:
     """Updates a book's progress, feeds the correct cumulative value into
     the existing log_pages_read (unchanged) so streak logic keeps working,
     and — if this completes the book — generates the Reading Capsule
     exactly once and clears the goal. Returns enough for the UI to drive
-    the celebration -> capsule reveal -> new-goal-prompt sequence."""
+    the celebration -> capsule reveal -> new-goal-prompt sequence.
+
+    `total_pages`, when given, corrects the book's page count -- lets the
+    "Update Progress" dialog fill in a target that was never captured at
+    add-time (e.g. a Google Books lookup that returned no pageCount)."""
     books = storage.load_books()
     book = next((b for b in books if b["id"] == book_id), None)
     if not book:
         return {"completed": False}
+
+    if total_pages:
+        library.update_book(book_id, total_pages=total_pages)
+        book["total_pages"] = total_pages
 
     total = book.get("total_pages") or 0
     old_page = book.get("progress_pages") or 0
