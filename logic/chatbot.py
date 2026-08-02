@@ -1,5 +1,5 @@
 """AI Reading Companion — a book-expert conversational chatbot for LoreQ,
-powered by OpenRouter.
+powered by Groq.
 
 Design principle: factual fields (title/author/year/genre/rating/pages/
 ISBN/language/publisher, and the Summary/Themes sections when real data
@@ -9,11 +9,12 @@ get wrong by definition (opinion, conversational reply, themes/summary as a
 last-resort fallback) is generated, and always with a "say you're not sure"
 instruction rather than inventing specifics.
 
-Two OpenRouter calls per book-specific turn: a small non-streamed
-classification call (what is this message about?), then the real streamed
-conversational reply. Everything else in the app still uses Groq directly;
-this is the only module using OpenRouter for chat (logic/music_moods.py
-also uses OpenRouter, for LQMusic mood generation).
+Two Groq calls per book-specific turn: a small non-streamed classification
+call (what is this message about?), then the real streamed conversational
+reply. Migrated from OpenRouter -- that account never had credits (every
+call 402'd) and occasionally failed at the connection level entirely. Groq
+is already used elsewhere in the app (recommendation engine, enrichment,
+LQMusic) and needs no separate billing setup.
 """
 
 import base64
@@ -21,6 +22,7 @@ import json
 import os
 import re
 
+import groq
 import requests
 from dotenv import load_dotenv
 
@@ -28,9 +30,8 @@ from logic import book_db, book_matcher, enrichment, recommendation_engine, wiki
 
 load_dotenv()
 
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-CLASSIFY_MODEL = "openai/gpt-4o-mini"
-CHAT_MODEL = "anthropic/claude-sonnet-4.5"
+CLASSIFY_MODEL = "llama-3.3-70b-versatile"
+CHAT_MODEL = "llama-3.3-70b-versatile"
 
 _last_error = None
 _MIN_COVER_BYTES = 500
@@ -41,14 +42,12 @@ def get_last_error():
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("OPENROUTER_API_KEY"))
+    return bool(os.environ.get("GROQ_API_KEY"))
 
 
-def _headers() -> dict:
-    return {
-        "Authorization": f"Bearer {os.environ.get('OPENROUTER_API_KEY')}",
-        "Content-Type": "application/json",
-    }
+def _client() -> "groq.Groq | None":
+    api_key = os.environ.get("GROQ_API_KEY")
+    return groq.Groq(api_key=api_key) if api_key else None
 
 
 def _extract_json_object(text: str) -> str:
@@ -112,17 +111,13 @@ def classify_message(message: str, current_book: dict | None, history: list) -> 
     prompt = CLASSIFY_PROMPT.format(current_book=current_book_text, history=history_text, message=message)
 
     try:
-        resp = requests.post(
-            OPENROUTER_URL, headers=_headers(),
-            json={
-                "model": CLASSIFY_MODEL, "temperature": 0.2, "max_tokens": 250,
-                "response_format": {"type": "json_object"},
-                "messages": [{"role": "user", "content": prompt}],
-            },
+        resp = _client().chat.completions.create(
+            model=CLASSIFY_MODEL, temperature=0.2, max_tokens=250,
+            response_format={"type": "json_object"},
+            messages=[{"role": "user", "content": prompt}],
             timeout=20,
         )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
+        content = resp.choices[0].message.content
         parsed = json.loads(_extract_json_object(content))
     except Exception as exc:
         _last_error = f"Couldn't classify message: {exc}"
@@ -281,46 +276,43 @@ def stream_reply(conversation: list, dna: dict, library_summary: str, entity: di
     _last_error = None
 
     if not is_configured():
-        yield "I can't chat yet — no OpenRouter API key is set. Add OPENROUTER_API_KEY to your .env file to turn me on."
+        yield "I can't chat yet — no Groq API key is set. Add GROQ_API_KEY to your .env file to turn me on."
         return
 
     system_prompt = _build_system_prompt(dna, library_summary, entity, retrieved)
     messages = [{"role": "system", "content": system_prompt}] + conversation
 
     try:
-        resp = requests.post(
-            OPENROUTER_URL, headers=_headers(),
-            json={"model": CHAT_MODEL, "max_tokens": 900, "temperature": 0.8, "messages": messages, "stream": True},
-            timeout=60, stream=True,
+        stream = _client().chat.completions.create(
+            model=CHAT_MODEL, max_tokens=900, temperature=0.8, messages=messages,
+            stream=True, timeout=60,
         )
-        resp.raise_for_status()
-    except requests.RequestException as exc:
-        _last_error = f"Couldn't reach OpenRouter: {exc}"
-        yield f"Something went wrong reaching OpenRouter: {exc}"
+    except groq.RateLimitError:
+        _last_error = "Groq's rate limit was hit."
+        yield "I'm getting rate-limited right now — try again in a moment."
+        return
+    except groq.APIStatusError as exc:
+        _last_error = f"Groq request failed ({exc.status_code}): {exc.message}"
+        yield f"Something went wrong reaching Groq: {exc.message}"
+        return
+    except groq.APIConnectionError as exc:
+        _last_error = f"Couldn't reach Groq: {exc}"
+        yield f"Something went wrong reaching Groq: {exc}"
         return
 
     got_any = False
-    for raw_line in resp.iter_lines():
-        if not raw_line:
-            continue
-        # Explicit UTF-8 decode -- iter_lines(decode_unicode=True) guesses
-        # the encoding from response headers, which OpenRouter's SSE stream
-        # doesn't always set, corrupting multi-byte characters (emoji).
-        line = raw_line.decode("utf-8", errors="replace")
-        if not line.startswith("data: "):
-            continue
-        payload = line[len("data: "):]
-        if payload.strip() == "[DONE]":
-            break
-        try:
-            chunk = json.loads(payload)
-            delta = chunk["choices"][0]["delta"].get("content")
-        except (ValueError, KeyError, IndexError):
-            continue
-        if delta:
-            got_any = True
-            yield delta
+    try:
+        for chunk in stream:
+            delta = chunk.choices[0].delta.content
+            if delta:
+                got_any = True
+                yield delta
+    except groq.GroqError as exc:
+        _last_error = f"Groq stream dropped: {exc}"
+        if not got_any:
+            yield f"Something went wrong reaching Groq: {exc}"
+        return
 
     if not got_any:
-        _last_error = "OpenRouter returned no content."
+        _last_error = "Groq returned no content."
         yield "Hmm, I didn't get a response that time — try asking again."

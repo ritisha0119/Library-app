@@ -95,7 +95,7 @@ st.markdown(
 
 if not chatbot.is_configured():
     st.warning(
-        "No OpenRouter API key found. Add `OPENROUTER_API_KEY` to your `.env` file to enable this chat."
+        "No Groq API key found. Add `GROQ_API_KEY` to your `.env` file to enable this chat."
     )
 
 if "companion_messages" not in st.session_state:

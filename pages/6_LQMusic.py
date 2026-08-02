@@ -342,7 +342,7 @@ def _get_cached_or_official(book: dict):
 def _generate_and_cache(book: dict, fresh: bool = False):
     """The only place that calls the AI provider -- always on explicit user action."""
     if not music_moods.is_configured():
-        st.error("Add `OPENROUTER_API_KEY` to `.env` to generate AI moods for this book.")
+        st.error("Add `GROQ_API_KEY` to `.env` to generate AI moods for this book.")
         return None
     cache = _moods_cache()
     with st.spinner(f"Discovering the sound of *{book['title']}*..."):
@@ -777,7 +777,7 @@ books = storage.load_books()
 
 if not music_moods.is_configured():
     st.warning(
-        "No OpenRouter API key found — AI mood generation needs `OPENROUTER_API_KEY` in your "
+        "No Groq API key found — AI mood generation needs `GROQ_API_KEY` in your "
         "`.env` file. Official curated playlists and the Reading Moods / Sessions "
         "categories still work without it."
     )

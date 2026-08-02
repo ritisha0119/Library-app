@@ -1,11 +1,12 @@
 """Shared OpenRouter chat-completion client.
 
-Same request/response handling as logic/journal.py's/logic/music_moods.py's
-own hand-rolled OpenRouter calls, extracted here because logic/enrichment.py
-needs the failure reason returned as a value (not a module-level global) --
-enrichment runs concurrently across many books at once, and a shared global
-error variable gets overwritten by whichever worker thread finishes last,
-making it useless for per-book diagnostics.
+Same request/response handling as logic/journal.py's own hand-rolled
+OpenRouter calls (logic/music_moods.py and logic/chatbot.py were migrated to
+Groq -- see their module docstrings). Kept as its own module because
+logic/enrichment.py needs the failure reason returned as a value (not a
+module-level global) -- enrichment runs concurrently across many books at
+once, and a shared global error variable gets overwritten by whichever
+worker thread finishes last, making it useless for per-book diagnostics.
 """
 
 import json
