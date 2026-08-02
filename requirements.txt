@@ -3,5 +3,6 @@ requests
 pillow
 pytesseract
 groq
+google-genai
 python-dotenv
 pip-system-certs

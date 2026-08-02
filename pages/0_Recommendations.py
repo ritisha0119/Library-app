@@ -2,7 +2,7 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import book_api, cover_cache, dislikes, library, recommendation_engine, storage, taste_profile, wishlist
+from logic import book_api, book_search, cover_cache, dislikes, library, recommendation_engine, storage, taste_profile, wishlist
 
 st.set_page_config(page_title="Recommendations - LoreQ AI", page_icon="✨", layout="wide")
 
@@ -263,12 +263,6 @@ div[data-baseweb="popover"] {
 """
 st.markdown(PAGE_CSS, unsafe_allow_html=True)
 
-st.markdown('<div class="reco-header-title">✨ Recommendations</div>', unsafe_allow_html=True)
-st.markdown(
-    '<div class="reco-header-sub">Books selected especially for your reading taste.</div>',
-    unsafe_allow_html=True,
-)
-
 
 def _truncate(text, length=110):
     text = text or ""
@@ -299,9 +293,14 @@ def _more_like_this(rec: dict) -> None:
     shown_ids = {r["google_id"] for r in st.session_state.get("recs_batch", [])}
     candidates = book_api.search_books(f"subject:{genre}", max_results=8)
     added = []
-    for c in candidates:
-        if c["google_id"] in shown_ids or c["google_id"] in hidden or c["google_id"] in seen_ids:
+    for raw in candidates:
+        if raw["google_id"] in shown_ids or raw["google_id"] in hidden or raw["google_id"] in seen_ids:
             continue
+        # Re-grounds this live Google Books candidate in real genre/moods/
+        # themes data before it can reach a filter check -- raw Google
+        # `categories` text was the confirmed source of filter leakage
+        # (e.g. "Sapiens" surfacing under a Fantasy filter).
+        c = recommendation_engine.normalize_external_candidate(raw)
         c["reason"] = f"Because you liked '{rec['title']}'"
         c["mood"] = rec.get("mood", "")
         c["section"] = "recommended"
@@ -530,10 +529,57 @@ def _render_filter_panel() -> None:
             st.rerun()
 
 
+@st.cache_data(show_spinner=False, ttl=300)
+def _search_books_cached(query: str) -> list:
+    return book_search.search_books(query, max_results=12)
+
+
+def _render_search_bar() -> None:
+    """Search finds books -- it never feeds the recommendation pipeline
+    (that stays local-DB-driven, see logic/recommendation_engine.py).
+    Reuses the existing, unmodified book-detail popup for results."""
+    query = st.text_input(
+        "Search", key="reco_search_query", label_visibility="collapsed",
+        placeholder="🔍 Search for any book...",
+    )
+    if not query or len(query.strip()) < 2:
+        return
+    with st.spinner("Searching..."):
+        results = _search_books_cached(query.strip())
+    error = book_search.get_last_error() if not results else None
+    if error:
+        st.error(error)
+    elif not results:
+        st.caption("No results — try a different search.")
+        return
+    else:
+        cols = st.columns(6)
+        for i, r in enumerate(results[:6]):
+            with cols[i % 6]:
+                cover = html_lib.escape(cover_cache.get_cover_data_uri(r))
+                st.markdown(
+                    f'<img src="{cover}" style="width:100%;border-radius:8px;margin-bottom:4px;" '
+                    f'onerror="this.style.visibility=\'hidden\'"/>',
+                    unsafe_allow_html=True,
+                )
+                st.caption(r["title"][:32])
+                if st.button("View", key=f"search_view_{r['google_id']}", width="stretch"):
+                    profile = st.session_state.get("recs_profile") or taste_profile.build_user_profile()
+                    _open_book_popup(r, profile)
+    st.divider()
+
+
+st.markdown('<div class="reco-header-title">✨ Recommendations</div>', unsafe_allow_html=True)
+st.markdown(
+    '<div class="reco-header-sub">Books selected especially for your reading taste.</div>',
+    unsafe_allow_html=True,
+)
+_render_search_bar()
+
 if not recommendation_engine.is_configured():
     st.warning(
-        "No Groq API key found — add `GROQ_API_KEY` to your `.env` file to generate "
-        "personalized recommendations."
+        "No OpenRouter API key found — add `OPENROUTER_API_KEY` to your `.env` file to generate "
+        "personalized recommendations (enrichment now runs on OpenRouter)."
     )
 else:
     current_fp = recommendation_engine.compute_fingerprint()

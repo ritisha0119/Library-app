@@ -12,7 +12,7 @@ import time
 
 import streamlit as st
 
-from logic import book_api, open_library, quiz, storage
+from logic import book_search, enrichment, quiz, storage
 
 _STEP_ORDER = ["welcome", "q1", "q2", "q3", "q4", "loading"]
 
@@ -337,26 +337,7 @@ def _render_q3() -> None:
 
 @st.cache_data(show_spinner=False, ttl=300)
 def _search_books_cached(query: str) -> list:
-    """Open Library first -- its relevance ranking reliably surfaces the
-    actual well-known book for a short/common query (e.g. "Verity",
-    "Fourth Wing") where Google Books' unweighted relevance search instead
-    buries it under old public-domain scans and library catalog entries
-    that happen to share a word. Google Books fills in anything Open
-    Library doesn't have."""
-    candidates = open_library.search_books(query, max_results=10)
-    seen = {(c["title"].strip().lower(), c["author"].strip().lower()) for c in candidates}
-
-    if len(candidates) < 8:
-        for r in book_api.search_books(query, max_results=12):
-            key = (r["title"].strip().lower(), (r.get("author") or "").strip().lower())
-            if key in seen:
-                continue
-            seen.add(key)
-            candidates.append(r)
-            if len(candidates) >= 12:
-                break
-
-    return candidates[:12]
+    return book_search.search_books(query, max_results=12)
 
 
 def _render_book_chips() -> None:
@@ -391,7 +372,7 @@ def _render_q4() -> None:
             results = _search_books_cached(query.strip())
         error = None
         if not results:
-            error = open_library.get_last_error() or book_api.get_last_error()
+            error = book_search.get_last_error()
         if error:
             st.error(error)
         selected_ids = {b["google_id"] for b in selected}
@@ -416,6 +397,8 @@ def _render_q4() -> None:
                         selected.append({
                             "title": r["title"], "author": r.get("author", ""),
                             "cover_url": r.get("cover_url", ""), "google_id": r["google_id"],
+                            "isbn": r.get("isbn", ""), "categories": r.get("genre") or [],
+                            "description": r.get("description", ""),
                         })
                         st.rerun()
                 st.markdown('</div>', unsafe_allow_html=True)
@@ -448,7 +431,17 @@ def _render_loading() -> None:
     }
     dna = quiz.build_reading_dna(answers)
 
-    time.sleep(2.5)
+    # Resolve each favorite pick to real genre/theme/mood/trope metadata --
+    # the strongest personalization signal the recommendation engine uses
+    # (logic/taste_profile.py). Bounded/best-effort: an unresolved book is
+    # skipped, never blocks onboarding. Loading-screen timing stays stable
+    # regardless of network speed -- resolve first, then sleep whatever's
+    # left of the minimum 2.5s so the animated messages above don't flash by.
+    start = time.monotonic()
+    dna["favorite_books_enriched"] = enrichment.resolve_favorite_books(answers["books"])
+    elapsed = time.monotonic() - start
+    if elapsed < 2.5:
+        time.sleep(2.5 - elapsed)
 
     profile = storage.load_profile()
     profile["quiz_answers"] = answers

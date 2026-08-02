@@ -1,8 +1,8 @@
 {
   "generated_at": "2026-08-01T10:57:30",
-  "total_books_imported": 282481,
+  "total_books_imported": 282570,
   "duplicates_removed": 25114,
-  "final_book_count": 257367,
+  "final_book_count": 257459,
   "fields": [
     "id",
     "title",
@@ -24,7 +24,7 @@
     "source"
   ],
   "shard_size": 20000,
-  "shard_count": 13,
+  "shard_count": 14,
   "shards": [
     "shards/books_part_001.json",
     "shards/books_part_002.json",
@@ -38,6 +38,8 @@
     "shards/books_part_010.json",
     "shards/books_part_011.json",
     "shards/books_part_012.json",
-    "shards/books_part_013.json"
-  ]
+    "shards/books_part_013.json",
+    "shards/books_part_014.json"
+  ],
+  "manual_additions": 89
 }

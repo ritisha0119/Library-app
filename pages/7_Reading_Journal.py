@@ -112,7 +112,12 @@ if goal:
     # -----------------------------------------------------------------------
 
     st.markdown(f'<div class="rj-prompt">{html_lib.escape(journal.get_daily_prompt())}</div>', unsafe_allow_html=True)
-    reflection_text = st.text_area("Reflection", key="rj_text", label_visibility="collapsed",
+    # A widget's session_state value can't be reassigned after it's been
+    # instantiated in the same run -- clearing the box after save instead
+    # uses a version-suffixed key, so the next rerun creates a fresh,
+    # genuinely empty widget rather than reusing the just-submitted one.
+    text_key = f"rj_text_{st.session_state.get('rj_text_version', 0)}"
+    reflection_text = st.text_area("Reflection", key=text_key, label_visibility="collapsed",
                                     placeholder="Write freely...", height=140)
     page_number = st.number_input(
         "Page you're on", min_value=0,
@@ -124,7 +129,7 @@ if goal:
         if reflection_text.strip():
             entry = journal.add_entry(book, int(page_number), reflection_text.strip())
             st.session_state["rj_last_saved_id"] = entry["id"]
-            st.session_state["rj_text"] = ""
+            st.session_state["rj_text_version"] = st.session_state.get("rj_text_version", 0) + 1
             st.rerun()
         else:
             st.toast("Write something before saving.")

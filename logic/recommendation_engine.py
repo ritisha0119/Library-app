@@ -1,18 +1,21 @@
 """Recommendation engine for the Recommendations page.
 
-Pipeline: build a taste profile from local data (quiz, Reading DNA, library,
-wishlist, reading history) -> source candidates from LoreQ's local master
-database (database/books.json + database/shards/*.json, 257K+ books) using
-cheap already-indexed signals (author affinity + popularity) -> enrich only
-that shortlist (logic/enrichment.py, cached permanently per book, one Groq
-call ever per book) -> score every candidate into an "AI Match %" -> cache
-the merged result for 24 hours (or until the library/quiz/wishlist/dislikes
-change, or a manual refresh).
+Pipeline: build a taste profile from local data (onboarding favorite books,
+quiz, Reading DNA, library, wishlist, reading history, current reading goal)
+-> source candidates from LoreQ's local master database (database/books.json
++ database/shards/*.json, 257K+ books) using cheap already-indexed signals
+(favorite-book/favorite authors affinity + popularity) -> enrich only that
+shortlist (logic/enrichment.py, cached permanently per book, one OpenRouter
+call ever per book) -> score every candidate into an "AI Match %" -> sample
+variety from the top-scoring shortlist -> cache the merged result for 24
+hours (or until the library/quiz/wishlist/dislikes change, or a manual
+refresh).
 
-Groq is never asked "what should I recommend" -- book *selection* is a
-deterministic local search + scoring formula. Groq only classifies
-individual books once each (logic/enrichment.py, permanently cached) and
-writes prose (the popup description fallback below). Google Books/Open
+Neither Groq nor OpenRouter is ever asked "what should I recommend" -- book
+*selection* is a deterministic local search + scoring formula. The AI layer
+only classifies individual books once each (logic/enrichment.py, permanently
+cached) and writes prose (the popup description fallback below, still Groq --
+a separate, lower-stakes usage from enrichment). Google Books/Open
 Library/Wikipedia are similarly never used for *discovery* here, only to
 fill in metadata (covers via logic/cover_cache.py, descriptions via
 get_book_summary below) for books the local scoring already selected.
@@ -21,8 +24,10 @@ get_book_summary below) for books the local scoring already selected.
 import hashlib
 import html
 import json
+import logging
 import math
 import os
+import random
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -32,11 +37,12 @@ import streamlit as st
 from dotenv import load_dotenv
 from groq import Groq
 
-from logic import book_db, enrichment, open_library, storage, taste_profile, wikipedia
+from logic import ai_client, book_db, enrichment, open_library, storage, taste_profile, taxonomy, wikipedia
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
-MODEL = "llama-3.3-70b-versatile"
+MODEL = "llama-3.3-70b-versatile"  # still Groq -- only used by _ai_fallback_summary below
 FINGERPRINT_VERSION = 3
 DEFAULT_COUNT = 15
 CACHE_TTL_HOURS = 24
@@ -44,7 +50,8 @@ CACHE_TTL_HOURS = 24
 POOL_MULTIPLIER = 4  # candidate pool = count * POOL_MULTIPLIER, capped at MAX_POOL_SIZE
 MAX_POOL_SIZE = 100
 PER_AUTHOR_CAP = 5  # at most this many local-DB books per favorite/wishlisted author
-ENRICHMENT_WORKERS = 10  # concurrent Groq enrichment calls (cache hits return instantly)
+ENRICHMENT_WORKERS = 10  # concurrent enrichment calls (cache hits return instantly)
+RESAMPLE_MULTIPLIER = 3  # refresh variety: sample `count` from the top count*this candidates
 
 _LENGTH_BANDS = {
     "Quick, easy read": (0, 300),
@@ -59,7 +66,13 @@ _READING_LEVEL_TO_DIFFICULTY = {
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("GROQ_API_KEY"))
+    """Whether the recommendation pipeline itself can run -- gated on
+    OpenRouter now that enrichment (the actual blocking dependency for
+    real genre/mood/theme data) uses it, not Groq. Groq is still used
+    separately by _ai_fallback_summary below (the popup blurb's last
+    resort), which degrades to an empty string on its own if unavailable
+    -- it never blocks the whole page."""
+    return ai_client.is_configured()
 
 
 def _client():
@@ -123,7 +136,46 @@ def _rating_score(average_rating) -> float:
     return max(0.0, min(1.0, average_rating / 5.0))
 
 
+def _favorite_books_signature(favorite_books_enriched: list) -> dict:
+    """Frequency-weighted tag signature (genre+themes+moods+tropes) built
+    once from every onboarding Q4 pick's resolved enrichment -- the
+    strongest personalization signal per the recommendation-priority spec,
+    since it reflects books the reader explicitly named as favorites
+    rather than inferred/derived preferences."""
+    counts: dict = {}
+    for enriched in favorite_books_enriched or []:
+        tags = (
+            (enriched.get("genre") or []) + (enriched.get("themes") or [])
+            + (enriched.get("moods") or []) + (enriched.get("tropes") or [])
+        )
+        for tag in tags:
+            key = tag.strip().lower()
+            if key:
+                counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _favorite_books_affinity_score(book: dict, profile: dict) -> float:
+    signature = profile.get("_favorite_books_signature")
+    if signature is None:
+        signature = _favorite_books_signature(profile.get("favorite_books_enriched"))
+        profile["_favorite_books_signature"] = signature  # memoized per profile dict -- scored ~100x/batch
+    if not signature:
+        return 0.5
+    book_tags = {
+        t.strip().lower()
+        for t in (book.get("genre") or []) + (book.get("themes") or []) + (book.get("moods") or []) + (book.get("tropes") or [])
+        if t and t.strip()
+    }
+    if not book_tags:
+        return 0.5
+    total_weight = sum(signature.values())
+    matched_weight = sum(signature.get(tag, 0) for tag in book_tags)
+    return min(1.0, matched_weight / total_weight) if total_weight else 0.5
+
+
 def compute_ai_match(book: dict, profile: dict) -> int:
+    favorite_affinity = _favorite_books_affinity_score(book, profile)
     genre = _genre_score(book.get("genre"), profile.get("genres"))
     mood = _mood_score(book.get("mood"), book.get("description"), profile.get("moods"), profile.get("themes"))
     difficulty = _difficulty_score(
@@ -132,7 +184,10 @@ def compute_ai_match(book: dict, profile: dict) -> int:
     popularity = _popularity_score(book.get("ratings_count"))
     rating = _rating_score(book.get("average_rating"))
 
-    combined = 0.35 * genre + 0.25 * mood + 0.10 * difficulty + 0.15 * popularity + 0.15 * rating
+    combined = (
+        0.30 * favorite_affinity + 0.20 * genre + 0.15 * mood
+        + 0.10 * difficulty + 0.125 * popularity + 0.125 * rating
+    )
 
     disliked_genres = {g.lower() for g in profile.get("disliked_genres", [])}
     disliked_authors = {a.lower() for a in profile.get("disliked_authors", [])}
@@ -184,7 +239,8 @@ def _build_candidate_pool(profile: dict, avoid_titles: list = None, pool_size: i
     pool = []
 
     authors = list(dict.fromkeys(
-        (profile.get("favoriteAuthors") or [])
+        (profile.get("favorite_book_authors") or [])
+        + (profile.get("favoriteAuthors") or [])
         + [e.get("author", "") for e in (profile.get("wishlist_entries") or []) if e.get("author")]
     ))
     for author in authors:
@@ -201,6 +257,8 @@ def _build_candidate_pool(profile: dict, avoid_titles: list = None, pool_size: i
             if added >= PER_AUTHOR_CAP or len(pool) >= pool_size:
                 break
 
+    author_sourced_count = len(pool)
+
     if len(pool) < pool_size:
         # Backfill with popular books -- also what carries a cold-start reader
         # (no library, no quiz yet) who has no favorite authors at all.
@@ -212,13 +270,18 @@ def _build_candidate_pool(profile: dict, avoid_titles: list = None, pool_size: i
             pool.append((book, False))
             seen_ids.add(book["id"])
 
-    return pool[:pool_size]
+    pool = pool[:pool_size]
+    logger.info(
+        "candidate pool: %d total (%d via author affinity, %d via popularity backfill), pool_size=%d",
+        len(pool), min(author_sourced_count, len(pool)), max(0, len(pool) - author_sourced_count), pool_size,
+    )
+    return pool
 
 
 def _enrich_pool(pool: list) -> list:
     """Enriches a list of (book, via_author) tuples concurrently -- cache
     hits (logic/enrichment.py) return instantly, only genuinely new books
-    cost a live Groq call. Returns [(book, via_author, enrichment_or_None)]."""
+    cost a live OpenRouter call. Returns [(book, via_author, enrichment_or_None)]."""
     if not pool:
         return []
     book_db.ensure_loaded()  # load once synchronously before fanning out threads
@@ -228,14 +291,27 @@ def _enrich_pool(pool: list) -> list:
         return book, via_author, enrichment.get_enriched_book(book["id"])
 
     with ThreadPoolExecutor(max_workers=ENRICHMENT_WORKERS) as executor:
-        return list(executor.map(_fetch, pool))
+        results = list(executor.map(_fetch, pool))
+
+    failed = sum(1 for _b, _v, e in results if e is None)
+    if failed:
+        logger.info("enrichment: %d/%d pool candidates had no metadata available", failed, len(results))
+    return results
 
 
 def _shape_candidate(book: dict, enriched: dict | None) -> dict:
     """Shapes a local-DB record (+ its enrichment, if any) into the same
     book-dict shape logic/book_api.py and logic/open_library.py already
-    produce, so the existing scoring/UI code works on it unmodified."""
-    enriched = enriched or {}
+    produce, so the existing scoring/UI code works on it unmodified.
+
+    `moods`/`themes`/`tropes` are real lists (not just folded into the
+    display string `mood`) so filters can check each category against its
+    own field instead of a merged text blob -- see _passes_filters.
+
+    Routed through taxonomy.normalize_enrichment so both today's flat-list
+    enrichment schema and any future richer schema (see logic/taxonomy.py)
+    shape into the same fields here -- no cache migration needed."""
+    enriched = taxonomy.normalize_enrichment(enriched)
     moods_themes = (enriched.get("moods") or []) + (enriched.get("themes") or [])[:2]
     publication_year = book.get("publication_year")
     return {
@@ -244,7 +320,9 @@ def _shape_candidate(book: dict, enriched: dict | None) -> dict:
         "author": book["author"],
         "genre": enriched.get("genre") or [],
         "mood": ", ".join(moods_themes),
+        "moods": enriched.get("moods") or [],
         "themes": enriched.get("themes") or [],
+        "tropes": enriched.get("tropes") or [],
         "description": "",
         "cover_url": book.get("cover_url", ""),
         "page_count": book.get("page_count", 0),
@@ -272,6 +350,84 @@ def _candidate_reason(book: dict, profile: dict, via_author: bool) -> str:
     return "Highly rated by readers with similar taste"
 
 
+def normalize_external_candidate(book: dict) -> dict:
+    """Books entering the pipeline from a live Google Books call (only
+    pages/0_Recommendations.py's `_more_like_this`) carry raw Google
+    `categories`/`description` -- a different, unvalidated shape than
+    local-DB+enrichment candidates, and the confirmed root cause of filter
+    leakage (a book like "Sapiens" -- not present in the local DB at all --
+    could surface under a Fantasy filter because its raw Google category
+    text got matched against a merged blob instead of a real genre list).
+    Re-grounds every external candidate in real genre/moods/themes/tropes
+    data before it can reach a filter check: a local-DB match's real
+    enrichment if the book happens to be in it, else a one-off grounded
+    enrichment call, else empty tag lists (which correctly fail any active
+    filter rather than false-passing)."""
+    title, author = book.get("title", ""), book.get("author", "")
+    book_id = book_db.get_id_by_title_author(title, author)
+    if book_id:
+        local_book = book_db.get_book_by_id(book_id)
+        enriched = enrichment.get_enriched_book(book_id)
+        if local_book and enriched:
+            shaped = _shape_candidate(local_book, enriched)
+            shaped["google_id"] = book.get("google_id") or shaped["google_id"]
+            shaped["cover_url"] = book.get("cover_url") or shaped["cover_url"]
+            shaped["reason"] = book.get("reason", "")
+            shaped["mood"] = book.get("mood", shaped["mood"])
+            shaped["section"] = book.get("section", "recommended")
+            return shaped
+
+    enriched = enrichment.get_or_enrich_by_metadata(
+        title, author, book.get("google_id", ""),
+        categories=book.get("genre"), description=book.get("description"),
+    )
+    result = dict(book)
+    if enriched:
+        enriched = taxonomy.normalize_enrichment(enriched)
+        result["genre"] = enriched.get("genre") or []
+        result["moods"] = enriched.get("moods") or []
+        result["themes"] = enriched.get("themes") or []
+        result["tropes"] = enriched.get("tropes") or []
+        result["reading_difficulty"] = enriched.get("reading_difficulty")
+    else:
+        logger.info("normalize_external_candidate: no enrichment for %r by %r, shipping with empty tags", title, author)
+        result["genre"], result["moods"], result["themes"], result["tropes"] = [], [], [], []
+    return result
+
+
+def dedupe_and_validate(candidates: list, profile: dict, batch_seen_ids: set = None) -> list:
+    """Final gate before any candidate list reaches the UI, from all three
+    entry points (_source_and_score, source_filter_candidates,
+    _more_like_this via normalize_external_candidate). Drops anything
+    missing core identity fields, anything already owned/wishlisted/
+    disliked, and duplicate editions -- fixes a confirmed real gap where
+    source_filter_candidates only deduped against session-seen books and
+    never checked owned/wishlisted/disliked at all, so a book already in
+    the user's library could resurface via Apply Filters."""
+    exclude_keys, disliked_titles = _exclusion_sets(profile)
+    seen_ids = set(batch_seen_ids or ())
+    seen_keys = set()
+    out = []
+    dropped = 0
+    for b in candidates:
+        if not b.get("title") or not b.get("author") or not b.get("google_id"):
+            dropped += 1
+            continue
+        key = (b["title"].strip().lower(), b["author"].strip().lower())
+        if key in exclude_keys or key[0] in disliked_titles or b["google_id"] in seen_ids or key in seen_keys:
+            dropped += 1
+            continue
+        b["genre"] = b.get("genre") or []
+        b["moods"] = b.get("moods") or []
+        b["themes"] = b.get("themes") or []
+        seen_ids.add(b["google_id"])
+        seen_keys.add(key)
+        out.append(b)
+    if dropped:
+        logger.info("dedupe_and_validate: kept %d, dropped %d", len(out), dropped)
+    return out
+
+
 def _source_and_score(profile: dict, count: int, avoid_titles: list = None) -> list:
     pool_size = min(count * POOL_MULTIPLIER, MAX_POOL_SIZE)
     pool = _build_candidate_pool(profile, avoid_titles=avoid_titles, pool_size=pool_size)
@@ -284,8 +440,21 @@ def _source_and_score(profile: dict, count: int, avoid_titles: list = None) -> l
         shaped["ai_match"] = compute_ai_match(shaped, profile)
         scored.append(shaped)
 
+    scored = dedupe_and_validate(scored, profile)
     scored.sort(key=lambda b: b["ai_match"], reverse=True)
-    return scored[:count]
+
+    # Refresh variety: sample `count` from the top-scoring shortlist instead
+    # of always returning the literal top-N -- avoid_titles exclusion (pool
+    # build time, above) already guarantees no exact repeats across manual
+    # refreshes; this adds variety on top of that rather than in place of it.
+    shortlist = scored[:count * RESAMPLE_MULTIPLIER]
+    if len(shortlist) <= count:
+        logger.info("recommendations: %d scored candidates, returning all (below sample threshold)", len(scored))
+        return shortlist
+    sampled = random.sample(shortlist, count)
+    sampled.sort(key=lambda b: b["ai_match"], reverse=True)
+    logger.info("recommendations: %d scored candidates, sampled %d from top %d", len(scored), count, len(shortlist))
+    return sampled
 
 
 def compute_fingerprint() -> str:
@@ -334,9 +503,14 @@ def get_recommendations(force_refresh: bool = False, count: int = DEFAULT_COUNT,
     current_fp = compute_fingerprint()
 
     if not force_refresh and _cache_is_fresh(cache, current_fp):
+        logger.info("get_recommendations: serving %d cached recommendations", len(cache["recommendations"]))
         return cache["recommendations"], None
 
     profile = taste_profile.build_user_profile()
+    logger.info(
+        "get_recommendations: generating fresh (force_refresh=%s), %d favorite books enriched, %d avoid_titles",
+        force_refresh, len(profile.get("favorite_books_enriched") or []), len(avoid_titles or []),
+    )
     result = _source_and_score(profile, count, avoid_titles=avoid_titles)
 
     if not result:
@@ -387,16 +561,30 @@ FILTER_THEME_OPTIONS = [
     "Coming of Age", "Mental Health",
 ]
 
-def _book_text_blob(book: dict) -> str:
-    genre = book.get("genre") or []
-    if isinstance(genre, str):
-        genre = [genre]
-    themes = book.get("themes") or []
-    parts = [
-        " ".join(genre), " ".join(themes), str(book.get("mood") or ""),
-        str(book.get("description") or ""), str(book.get("reason") or ""),
-    ]
-    return " ".join(parts).lower()
+def _category_field(book: dict, key: str) -> list:
+    """Genre/Mood/Theme filters each check real structured fields (lists
+    produced by _shape_candidate/normalize_external_candidate) instead of
+    one merged text blob -- the fix for the confirmed filter-leakage bug,
+    where a free-text `reason` or Google-Books `description` could
+    false-match a category it had no real tag for.
+
+    Genre and Theme stay single-field (book.genre / book.themes only) --
+    that's what actually eliminates leakage. Mood is a deliberate
+    exception: the taxonomy cluster for a mood like "Dark" legitimately
+    spans genre-shaped phrases ("Gothic Fiction", "Dark Romance") and
+    theme-shaped phrases ("Obsession") as well as mood words, because
+    that's how the enrichment model actually distributes related concepts
+    across fields -- so Mood checks the union of moods+genre+themes. This
+    is still a structured, explained field-by-field check, never
+    description/reason free text, so it doesn't reopen the leakage bug."""
+    if key == "moods":
+        values = (book.get("moods") or []) + (book.get("genre") or []) + (book.get("themes") or [])
+    else:
+        field = {"genres": "genre", "themes": "themes"}[key]
+        values = book.get(field) or []
+    if isinstance(values, str):
+        values = [values]
+    return [v.lower() for v in values if v]
 
 
 def _quiz_match_score(book: dict, profile: dict) -> float:
@@ -410,8 +598,14 @@ def _theme_match_score(book: dict, profile: dict) -> float:
     themes = profile.get("themes") or []
     if not themes:
         return 0.5
-    blob = _book_text_blob(book)
-    hits = sum(1 for t in themes if t.lower() in blob)
+    book_themes = _category_field(book, "themes")
+    if not book_themes:
+        return 0.5
+    hits = 0
+    for t in themes:
+        expanded = taxonomy.expand(t)
+        if any(e in bt for e in expanded for bt in book_themes):
+            hits += 1
     return min(1.0, hits / len(themes)) if hits else 0.3
 
 
@@ -423,23 +617,45 @@ def _dna_match_score(book: dict, profile: dict) -> float:
     )
 
 
-def _category_filter_score(selected: list, blob: str) -> float:
+def _category_filter_score(selected: list, book_values: list) -> float:
+    """Each selected filter term is expanded through logic/taxonomy.py
+    before matching -- e.g. selecting Mood=Dark also matches a book tagged
+    "gothic" or "morally grey characters", not just the literal word
+    "dark". Fixes false negatives from the enrichment model's small,
+    arbitrarily-chosen tag vocabulary (confirmed: two independently-
+    enriched editions of the same book came back with different mood
+    words for the same tone).
+
+    Match direction matters: only `expanded_term in book_value` (the
+    cluster phrase found inside the book's own tag), never the reverse.
+    Checking `book_value in expanded_term` was a confirmed real bug -- a
+    book tagged just "Thriller" (no Romance anywhere) matched a Romance
+    filter because "thriller" is a substring of the cluster phrase
+    "romantic thriller". The taxonomy tables always include the bare
+    filter term itself in its own cluster, so this direction alone still
+    catches every legitimate case (e.g. cluster term "fantasy" is found
+    inside a book tagged "Epic Fantasy")."""
     if not selected:
         return None
-    hits = sum(1 for s in selected if s.lower() in blob)
+    if not book_values:
+        return 0.0
+    hits = 0
+    for s in selected:
+        expanded = taxonomy.expand(s)
+        if any(e in v for e in expanded for v in book_values):
+            hits += 1
     return hits / len(selected)
 
 
 def _filters_match_score(book: dict, filters: dict) -> float:
     """Soft average across whichever filter categories are actually in use —
-    unlike a strict AND, one category with no literal text match doesn't
-    drag the whole score to zero. Neutral 1.0 when no filters are selected."""
-    blob = _book_text_blob(book)
+    unlike a strict AND, one category with no match doesn't drag the whole
+    score to zero. Neutral 1.0 when no filters are selected."""
     scores = [
         s for s in (
-            _category_filter_score(filters.get("genres"), blob),
-            _category_filter_score(filters.get("moods"), blob),
-            _category_filter_score(filters.get("themes"), blob),
+            _category_filter_score(filters.get("genres"), _category_field(book, "genres")),
+            _category_filter_score(filters.get("moods"), _category_field(book, "moods")),
+            _category_filter_score(filters.get("themes"), _category_field(book, "themes")),
         )
         if s is not None
     ]
@@ -450,13 +666,28 @@ def _passes_filters(book: dict, filters: dict) -> bool:
     """Hard filter: a book must match at least one selected term in EVERY
     filter category that has a selection (AND across genres/moods/themes,
     OR within a category -- "Dark Romance" means Genre=Romance AND
-    Mood=Dark, not either/or). No filters selected -> everything passes."""
-    blob = _book_text_blob(book)
+    Mood=Dark, not either/or), checked against that category's OWN field
+    (see _category_field) -- not a merged blob, so a Genre=Fantasy filter
+    can never pass on a book whose only "fantasy"-adjacent text is its
+    mood/description/reason. No filters selected -> everything passes."""
     for key in ("genres", "moods", "themes"):
         selected = filters.get(key) or []
-        if selected and not any(s.lower() in blob for s in selected):
+        if selected and not _category_filter_score(selected, _category_field(book, key)):
             return False
     return True
+
+
+def _failed_filter_categories(book: dict, filters: dict) -> list:
+    """Diagnostic-only sibling of _passes_filters -- returns which
+    category keys actually failed, so a rejection can be logged with a
+    real reason instead of just a final pass/fail. Doesn't change
+    _passes_filters's own signature/behavior."""
+    failed = []
+    for key in ("genres", "moods", "themes"):
+        selected = filters.get(key) or []
+        if selected and not _category_filter_score(selected, _category_field(book, key)):
+            failed.append(key)
+    return failed
 
 
 def score_overall(book: dict, profile: dict, filters: dict) -> int:
@@ -492,7 +723,18 @@ def rank_with_filters(batch: list, profile: dict, filters: dict, target_count: i
     if not any(filters.values()):
         return _score_and_sort(batch, profile, filters)[:target_count]
 
-    matching = [b for b in batch if _passes_filters(b, filters)]
+    matching = []
+    rejection_reasons = {}
+    for b in batch:
+        if _passes_filters(b, filters):
+            matching.append(b)
+        else:
+            for key in _failed_filter_categories(b, filters):
+                rejection_reasons[key] = rejection_reasons.get(key, 0) + 1
+    logger.info(
+        "rank_with_filters: %d/%d batch candidates matched filters %r (rejections by category: %s)",
+        len(matching), len(batch), filters, rejection_reasons or "none",
+    )
     return _score_and_sort(matching, profile, filters)[:target_count]
 
 
@@ -524,9 +766,12 @@ def source_filter_candidates(batch: list, profile: dict, filters: dict, needed: 
         return []
     existing_ids = {b["google_id"] for b in batch} | (exclude_ids or set())
     existing_keys = {(b["title"].strip().lower(), b["author"].strip().lower()) for b in batch}
+    exclude_keys, disliked_titles = _exclusion_sets(profile)
 
     found = []
     found_ids = set()
+    rejected_no_enrichment = 0
+    rejection_reasons = {}
     offset = 0
     for tier_limit in FILTER_SEARCH_TIERS:
         new_slice_size = tier_limit - offset
@@ -538,16 +783,23 @@ def source_filter_candidates(batch: list, profile: dict, filters: dict, needed: 
             if book["id"] in existing_ids or book["id"] in found_ids:
                 continue
             key = (book["title"].strip().lower(), book["author"].strip().lower())
-            if key in existing_keys:
+            # Also excludes owned/wishlisted/disliked books -- previously
+            # this only checked session-seen books, so an already-owned
+            # book could resurface via Apply Filters.
+            if key in existing_keys or key in exclude_keys or key[0] in disliked_titles:
                 continue
             pool.append((book, False))
         offset = tier_limit
 
         for book, _via_author, enriched_data in _enrich_pool(pool):
             if enriched_data is None:
+                rejected_no_enrichment += 1
                 continue
             shaped = _shape_candidate(book, enriched_data)
-            if not _passes_filters(shaped, filters):
+            failed = _failed_filter_categories(shaped, filters)
+            if failed:
+                for key in failed:
+                    rejection_reasons[key] = rejection_reasons.get(key, 0) + 1
                 continue
             shaped["reason"] = "Matches your selected filters"
             shaped["section"] = "recommended"
@@ -555,8 +807,17 @@ def source_filter_candidates(batch: list, profile: dict, filters: dict, needed: 
             found.append(shaped)
             found_ids.add(book["id"])
             if len(found) >= needed:
+                logger.info(
+                    "source_filter_candidates: found %d/%d needed (rejected %d no-enrichment, rejections by category: %s)",
+                    len(found), needed, rejected_no_enrichment, rejection_reasons or "none",
+                )
                 return found
 
+    logger.info(
+        "source_filter_candidates: found %d/%d needed after exhausting search tiers "
+        "(rejected %d no-enrichment, rejections by category: %s)",
+        len(found), needed, rejected_no_enrichment, rejection_reasons or "none",
+    )
     return found
 
 

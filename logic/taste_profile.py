@@ -61,11 +61,23 @@ def build_user_profile() -> dict:
 
     quiz_answers = profile.get("quiz_answers", {})
     moods = []
-    if quiz_answers.get("draw"):
-        moods.append(quiz_answers["draw"])
+    if quiz_answers.get("mood"):
+        moods.append(quiz_answers["mood"])
     if dna.get("emotional_depth"):
         moods.append(f"{dna['emotional_depth']} emotional depth")
     moods = list(dict.fromkeys(moods))
+
+    # Onboarding Q4 picks -- the reader's explicit favorite books, the
+    # strongest personalization signal per the recommendation-priority
+    # ordering. `favorite_books_enriched` is resolved once at onboarding
+    # completion (logic/enrichment.py's resolve_favorite_books) and stored
+    # alongside the raw picks -- pure reads here, no network call, keeping
+    # this module's "no network calls" contract true.
+    favorite_books = dna.get("favorite_books", [])
+    favorite_books_enriched = dna.get("favorite_books_enriched", [])
+    favorite_book_authors = list(dict.fromkeys(
+        fb["author"] for fb in favorite_books if fb.get("author")
+    ))
 
     favorite_authors = _top_authors(liked_books)
     themes = dna.get("favorite_themes", [])
@@ -85,6 +97,9 @@ def build_user_profile() -> dict:
         "readingLevel": reading_level,
         "pacing": pacing,
         "themes": themes,
+        "favorite_books": favorite_books,
+        "favorite_books_enriched": favorite_books_enriched,
+        "favorite_book_authors": favorite_book_authors,
         # Extra signal the recommendation engine also needs
         "reader_type": dna.get("reader_type", ""),
         "has_quiz_preferences": bool(quiz_genres),
