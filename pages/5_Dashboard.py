@@ -251,8 +251,8 @@ def _choose_book_dialog(books: list, key_prefix: str) -> None:
         eligible = [b for b in books if b.get("status") != "read"]
         if not eligible:
             st.info("Your library doesn't have an unfinished book yet.")
-            if st.button("Go to Library", key=f"{key_prefix}_golib", width="stretch"):
-                st.switch_page("pages/2_Library.py")
+            if st.button("Go to Home", key=f"{key_prefix}_golib", width="stretch"):
+                st.switch_page("pages/1_Home.py")
             return
         for b in eligible:
             cols = st.columns([1, 3, 1.3])

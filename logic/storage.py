@@ -11,7 +11,6 @@ PROFILE_FILE = DATA_DIR / "user_profile.json"
 CHAT_FILE = DATA_DIR / "chat_history.json"
 SAVED_MOODS_FILE = DATA_DIR / "saved_moods.json"
 RECS_CACHE_FILE = DATA_DIR / "recommendations_cache.json"
-WISHLIST_FILE = DATA_DIR / "wishlist.json"
 DISLIKES_FILE = DATA_DIR / "disliked_books.json"
 JOURNAL_FILE = DATA_DIR / "journal.json"
 
@@ -112,14 +111,6 @@ def load_recommendations_cache():
 
 def save_recommendations_cache(cache) -> None:
     _save(RECS_CACHE_FILE, cache)
-
-
-def load_wishlist():
-    return _load(WISHLIST_FILE, [])
-
-
-def save_wishlist(items) -> None:
-    _save(WISHLIST_FILE, items)
 
 
 def load_dislikes():

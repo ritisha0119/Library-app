@@ -215,6 +215,13 @@ def generate_and_save_insight(entry_id: str) -> str:
     return insight
 
 
+def delete_entries_for_book(book_id: str) -> None:
+    """Called when a book is removed from the library so its reflections
+    don't survive as orphaned data with nothing to attach to."""
+    entries = [e for e in storage.load_journal_entries() if e["book_id"] != book_id]
+    storage.save_journal_entries(entries)
+
+
 def search_entries(query: str, book_id: str | None = None) -> list:
     """Newest-first, case-insensitive substring match over reflection text /
     AI summary / book title, optionally scoped to one book."""

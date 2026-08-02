@@ -9,7 +9,7 @@ dislike?" so those signals are derived from what we already have: the quiz and
 the ratings/dislikes the user has given.
 """
 
-from logic import dislikes, storage, wishlist
+from logic import dislikes, storage
 
 RECENT_COUNT = 5
 LIKED_RATING_THRESHOLD = 4
@@ -111,8 +111,12 @@ def build_user_profile() -> dict:
         "reading_history": [f"{b['title']} by {b['author']}" for b in books if b["status"] == "read"],
         "wishlist": [f"{b['title']} by {b['author']}" for b in books if b["status"] == "want_to_read"],
         "owned_books": [{"title": b["title"], "author": b["author"]} for b in books],
-        # The actual Wishlist feature (logic/wishlist.py) -- a separate store
-        # from the Library "want_to_read" status above, and a distinct signal
-        # the recommendation engine treats as its own input.
-        "wishlist_entries": wishlist.list_wishlist(),
+        # Wishlist is now just the library's want_to_read status -- the
+        # separate logic/wishlist.py bookmark store was retired and
+        # one-time-migrated into the library (see
+        # logic/library.py::migrate_wishlist_once). Kept as its own field
+        # (not folded into owned_books) because recommendation_engine.py's
+        # _build_candidate_pool() also mines author affinity from it
+        # specifically.
+        "wishlist_entries": [{"title": b["title"], "author": b["author"]} for b in books if b["status"] == "want_to_read"],
     }

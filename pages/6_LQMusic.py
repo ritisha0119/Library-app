@@ -608,7 +608,7 @@ def _render_featured(books: list) -> None:
                      '<div class="lq-empty-text">Add books to your library to see featured playlists here.</div></div>',
                      unsafe_allow_html=True)
         if st.button("Browse Books", key="lq_empty_browse"):
-            st.switch_page("pages/2_Library.py")
+            st.switch_page("pages/1_Home.py")
         return
 
     cols = st.columns(3)
@@ -799,7 +799,7 @@ else:
             unsafe_allow_html=True,
         )
         if st.button("Browse Books", key="lq_empty_browse_main"):
-            st.switch_page("pages/2_Library.py")
+            st.switch_page("pages/1_Home.py")
     else:
         _render_featured(books)
         _render_because_you_read(books)

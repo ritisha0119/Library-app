@@ -43,7 +43,11 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 MODEL = "llama-3.3-70b-versatile"  # still Groq -- only used by _ai_fallback_summary below
-FINGERPRINT_VERSION = 3
+FINGERPRINT_VERSION = 4  # bumped: fingerprint payload no longer includes a
+# separate wishlist_items key (logic/wishlist.py was retired; want_to_read
+# status changes are already captured in the `books` list below), so a
+# stale cached fingerprint from before this change must not hash-equal
+# against the new payload shape.
 DEFAULT_COUNT = 15
 CACHE_TTL_HOURS = 24
 
@@ -461,7 +465,6 @@ def compute_fingerprint() -> str:
     books = storage.load_books()
     dna = storage.load_profile().get("reading_dna", {})
     dislikes_count = len(storage.load_dislikes())
-    wishlist_items = sorted((w.get("title", ""), w.get("author", "")) for w in storage.load_wishlist())
     payload = {
         "v": FINGERPRINT_VERSION,
         "books": sorted(
@@ -470,7 +473,6 @@ def compute_fingerprint() -> str:
         ),
         "dna": dna,
         "dislikes_count": dislikes_count,
-        "wishlist": wishlist_items,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
