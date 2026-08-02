@@ -1,53 +1,57 @@
 """LoreQ's on-demand metadata enrichment pipeline.
 
 Enriches a single master-database book (moods, themes, tropes, pacing, etc.)
-via Gemini the first time it's asked for, then caches the result
-permanently to database/enriched/<book_id>.json so it's never sent to the
-model again. Does NOT bulk-enrich the ~257K-book master database -- only
-whichever books the caller actually requests via get_enriched_book().
+via a local Ollama model the first time it's asked for, then caches the
+result permanently to database/enriched/<book_id>.json so it's never sent to
+the model again. Does NOT bulk-enrich the ~257K-book master database --
+only whichever books the caller actually requests via get_enriched_book()
+(see database/enrich_remaining.py for the separate, explicit opt-in batch
+job that gradually works through the rest of the catalog in the background).
 
-Migrated from OpenRouter to Gemini -- the OpenRouter account started
-returning 402 Insufficient Credits, blocking enrichment entirely. Only this
-file's provider call changed; the cache format, schema, and every public
-function signature (get_enriched_book, get_or_enrich_by_metadata,
-resolve_favorite_books) are unchanged, so logic/chatbot.py, logic/journal.py,
-and logic/recommendation_engine.py all keep working without modification.
+Migrated from Gemini to a local Ollama instance (qwen3:8b) -- runs fully
+offline, no API key, no quota. Only this file's provider call changed; the
+cache format, schema, and every public function signature
+(get_enriched_book, get_or_enrich_by_metadata, resolve_favorite_books) are
+unchanged, so logic/chatbot.py, logic/journal.py, and
+logic/recommendation_engine.py all keep working without modification.
+
+Confirmed live: this is CPU-bound local inference, not GPU-accelerated --
+roughly 10s per output token measured on this machine, so a single 12-field
+enrichment response can take several minutes. There is no rate limit to
+retry around (unlike the OpenRouter/Gemini providers this replaced); a
+failure here is almost always Ollama not running or a genuinely slow
+response, not something a short backoff fixes, so retries are limited and
+mostly guard against transient connection blips.
 """
 
 import json
 import logging
-import os
-import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import datetime
 from pathlib import Path
 
-from dotenv import load_dotenv
-from google import genai
-from google.genai import errors as genai_errors
-from google.genai import types as genai_types
+import requests
 
 from logic import book_db
 
-load_dotenv()
 logger = logging.getLogger(__name__)
 
 DATABASE_DIR = Path(__file__).resolve().parent.parent / "database"
 ENRICHED_DIR = DATABASE_DIR / "enriched"
 ENRICHED_DIR.mkdir(parents=True, exist_ok=True)
 
-# "-latest" alias so this always resolves to Google's current stable Flash
-# model rather than a hand-pinned version number -- confirmed live that the
-# pinned model this app previously might have used (gemini-2.5-flash) is
-# already retired for new callers, so hardcoding a specific version here
-# would just repeat that problem later.
-MODEL = "gemini-flash-latest"
-_GEMINI_MAX_OUTPUT_TOKENS = 2000  # newer Gemini models spend an unpredictable
-# chunk of this on internal "thinking" tokens before the visible JSON output,
-# confirmed live (a trivial one-line prompt used 135 thinking tokens) -- a
-# tight budget silently truncates the response mid-JSON rather than erroring.
+OLLAMA_URL = "http://localhost:11434/api/generate"
+MODEL = "qwen3:8b"
+_OLLAMA_TIMEOUT_SECONDS = 3600  # confirmed live: this machine runs the model
+# on CPU only (size_vram: 0 in `ollama ps`, no GPU detected), measured at
+# roughly 10s per output token -- a single 12-field enrichment response can
+# take 30-70+ minutes. This is a hardware ceiling, not a code bug.
+_OLLAMA_NUM_PREDICT = 800  # safety ceiling on output length, not a tight
+# budget -- unlike the Gemini provider this replaced, no hidden "thinking"
+# tokens were observed eating into this, so it's just a runaway-generation
+# guard, not a truncation risk in normal operation.
 
 PACING_OPTIONS = {"slow", "moderate", "fast"}
 DIFFICULTY_OPTIONS = {"easy", "moderate", "challenging"}
@@ -89,74 +93,64 @@ Respond with ONLY valid JSON in this exact shape, nothing else, no markdown fenc
 }}
 """
 
-_MAX_RATE_LIMIT_RETRIES = 3
-_RETRY_DELAY_RE = re.compile(r"retry in ([0-9.]+)s")
+_MAX_RATE_LIMIT_RETRIES = 1  # not a rate-limit provider anymore -- this only
+# guards against a transient connection blip, not something worth retrying
+# many times against a compute-bound local model (retrying slow == still slow).
+_RETRY_DELAY_SECONDS = 3.0
 
 # Per-process, in-memory only -- a book whose enrichment call failed is not
-# re-attempted (and re-failed, burning more quota) on every single request
-# for _NEGATIVE_CACHE_TTL_SECONDS. Never written to database/enriched/*.json,
-# so that directory's "always valid, complete data" contract is preserved.
+# re-attempted (and re-failed) on every single request for
+# _NEGATIVE_CACHE_TTL_SECONDS. Never written to database/enriched/*.json, so
+# that directory's "always valid, complete data" contract is preserved.
 _negative_cache: dict[str, float] = {}
 _NEGATIVE_CACHE_TTL_SECONDS = 300
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("GEMINI_API_KEY"))
+    """Whether the local Ollama server is actually reachable right now --
+    there's no API key for a local provider, so this is a real connectivity
+    check instead."""
+    try:
+        resp = requests.get("http://localhost:11434/api/tags", timeout=3)
+        return resp.status_code == 200
+    except requests.RequestException:
+        return False
 
 
-_gemini_client_instance = None
-
-
-def _gemini_client():
-    global _gemini_client_instance
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        return None
-    if _gemini_client_instance is None:
-        _gemini_client_instance = genai.Client(api_key=api_key)
-    return _gemini_client_instance
-
-
-def _call_gemini(prompt: str, temperature: float, max_output_tokens: int):
+def _call_ollama(prompt: str, temperature: float):
     """Returns (parsed_dict_or_None, error_or_None, is_retryable). Never
-    raises -- same never-fail contract the rest of this app's AI calls use
-    (see logic/ai_client.py's call_openrouter, the pattern this mirrors)."""
-    client = _gemini_client()
-    if client is None:
-        return None, "Add GEMINI_API_KEY to .env to enable enrichment.", False
+    raises -- same never-fail contract the rest of this app's AI calls use."""
+    try:
+        resp = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": MODEL, "prompt": prompt, "stream": False, "format": "json",
+                "options": {"temperature": temperature, "num_predict": _OLLAMA_NUM_PREDICT},
+            },
+            timeout=_OLLAMA_TIMEOUT_SECONDS,
+        )
+    except requests.ConnectionError:
+        return None, "Couldn't reach Ollama at localhost:11434 -- is `ollama serve` running?", True
+    except requests.Timeout:
+        return None, f"Ollama request timed out after {_OLLAMA_TIMEOUT_SECONDS}s.", False
+    except requests.RequestException as exc:
+        return None, f"Couldn't reach Ollama: {exc}", True
+
+    if resp.status_code != 200:
+        return None, f"Ollama request failed ({resp.status_code}): {resp.text[:200]}", False
 
     try:
-        response = client.models.generate_content(
-            model=MODEL,
-            contents=prompt,
-            config=genai_types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=temperature,
-                max_output_tokens=max_output_tokens,
-            ),
-        )
-    except genai_errors.APIError as exc:
-        if exc.code in (429, 500, 503):
-            # Gemini's 429 body includes its own suggested wait ("Please
-            # retry in 46.8s") -- confirmed live this free-tier key's quota
-            # is only 20 requests/minute, far tighter than a fixed short
-            # backoff can absorb, so honor the model's own number rather
-            # than guessing.
-            match = _RETRY_DELAY_RE.search(exc.message or "")
-            retry_after = min(float(match.group(1)), 65.0) if match else 15.0
-        else:
-            retry_after = None
-        return None, f"Gemini request failed ({exc.code}): {exc.message}", retry_after
-    except Exception as exc:  # network errors, etc.
-        return None, f"Couldn't reach Gemini: {exc}", 5.0
+        data = resp.json()
+    except ValueError as exc:
+        return None, f"Ollama returned a malformed response envelope: {exc}", False
 
-    text = (response.text or "").strip()
+    text = (data.get("response") or "").strip()
     if not text:
-        return None, "Gemini returned an empty response.", 5.0
+        return None, "Ollama returned an empty response.", True
     try:
         return json.loads(text), None, None
     except ValueError as exc:
-        return None, f"Gemini returned malformed JSON: {exc}", 5.0
+        return None, f"Ollama returned malformed JSON: {exc}", False
 
 
 def get_book_by_id(book_id: str) -> dict | None:
@@ -224,14 +218,15 @@ def _validate(parsed: dict) -> dict:
 
 
 def _generate_enrichment(book: dict) -> dict | None:
-    """Calls Gemini for this book. Returns None on a missing API key, a
-    request failure, or a response that isn't valid JSON. Retries transient
-    failures (429/500/503, network errors, malformed JSON) a few times with
-    fixed backoff -- a concurrent batch of new (uncached) enrichment calls
-    can easily exceed a free-tier budget, so retrying briefly beats
-    silently dropping the candidate to neutral scoring."""
+    """Calls the local Ollama model for this book. Returns None if Ollama
+    isn't reachable, the request fails, or the response isn't valid JSON.
+    Retries a transient connection blip once; a slow-but-working response
+    is not something a retry helps with (see module docstring)."""
     if not is_configured():
-        logger.warning("enrichment skipped for %r by %r: no GEMINI_API_KEY", book.get("title"), book.get("author"))
+        logger.warning(
+            "enrichment skipped for %r by %r: Ollama not reachable at localhost:11434",
+            book.get("title"), book.get("author"),
+        )
         return None
 
     prompt = ENRICHMENT_PROMPT_TEMPLATE.format(
@@ -247,13 +242,11 @@ def _generate_enrichment(book: dict) -> dict | None:
 
     parsed = None
     for attempt in range(_MAX_RATE_LIMIT_RETRIES + 1):
-        parsed, error, retry_after = _call_gemini(
-            prompt, temperature=0.4, max_output_tokens=_GEMINI_MAX_OUTPUT_TOKENS,
-        )
+        parsed, error, is_retryable = _call_ollama(prompt, temperature=0.4)
         if parsed is not None:
             break
-        if retry_after is not None and attempt < _MAX_RATE_LIMIT_RETRIES:
-            time.sleep(retry_after)
+        if is_retryable and attempt < _MAX_RATE_LIMIT_RETRIES:
+            time.sleep(_RETRY_DELAY_SECONDS)
             continue
         logger.warning("enrichment failed for %r by %r: %s", book.get("title"), book.get("author"), error)
         return None
@@ -338,13 +331,29 @@ def get_or_enrich_by_metadata(
     return enriched
 
 
-def resolve_favorite_books(favorite_books: list, timeout: int = 8) -> list:
+def resolve_favorite_books(favorite_books: list, timeout: int = 90) -> list:
     """Resolves each onboarding Q4 pick to enrichment-quality metadata --
     local DB match first (reuses the normal cached-or-generate path), else
     a one-off grounded enrichment call using Google Books metadata already
     captured at search time. Runs concurrently (at most one call per book,
     ~3-10 books); a book that can't be resolved within `timeout` is
-    skipped and logged, never blocks onboarding."""
+    skipped and logged, never blocks onboarding.
+
+    The default was 8s under the OpenRouter/Gemini providers this replaced
+    (real API calls, seconds not minutes). Raised to 90s so a handful of
+    fast local cache hits still resolve promptly -- but on this machine's
+    measured Ollama throughput (CPU-only, ~10s/output-token, 30-70+ minutes
+    for one uncached book), a *newly generated* enrichment realistically
+    cannot finish inside any timeout short enough to keep onboarding
+    interactive. That's a hardware-speed limitation, not a bug: this
+    function's timeout-and-skip design is exactly the safety valve meant
+    for a slow/unavailable provider, so onboarding still completes
+    normally with those books simply left unresolved (recommendation
+    scoring already degrades gracefully when favorite_books_enriched is
+    empty). Newly added books not yet in the local DB will still pick up
+    real enrichment later via Phase 2 (recommendation candidate pools) or
+    Phase 4 (database/enrich_remaining.py) once Ollama has had time to
+    process them in the background."""
     if not favorite_books:
         return []
 
