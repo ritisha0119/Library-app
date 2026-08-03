@@ -802,19 +802,25 @@ else:
             st.switch_page("pages/1_Home.py")
     else:
         _render_featured(books)
+
+        # Rendered immediately after Featured (not at the page bottom) so the
+        # Spotify/YouTube links from clicking "Generate"/"Play" on a book
+        # above show up right where the user is looking, instead of requiring
+        # a long scroll past Because You Read / Recently Explored / Reading
+        # Sessions to find them.
+        focused_id = st.session_state.get("lq_focused_book_id")
+        if focused_id:
+            focused_book = next((b for b in books if b["id"] == focused_id), None)
+            if focused_book:
+                result = _get_cached_or_official(focused_book)
+                if result:
+                    st.divider()
+                    st.markdown(f'<div class="lq-section-title">🎵 Now Exploring: {html_lib.escape(focused_book["title"])}</div>', unsafe_allow_html=True)
+                    _mood_result_block(focused_book, result, key_prefix=f"focus_{focused_book['id']}")
+
         _render_because_you_read(books)
 
     _render_recently_explored()
     _render_reading_sessions()
-
-focused_id = st.session_state.get("lq_focused_book_id")
-if focused_id and books:
-    focused_book = next((b for b in books if b["id"] == focused_id), None)
-    if focused_book:
-        result = _get_cached_or_official(focused_book)
-        if result:
-            st.divider()
-            st.markdown(f'<div class="lq-section-title">🎵 Now Exploring: {html_lib.escape(focused_book["title"])}</div>', unsafe_allow_html=True)
-            _mood_result_block(focused_book, result, key_prefix=f"focus_{focused_book['id']}")
 
 _render_mini_player()

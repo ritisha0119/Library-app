@@ -13,6 +13,12 @@ from logic import library, onboarding, storage
 library.migrate_wishlist_once()  # one-time; no-op after the first boot post-upgrade
 
 profile = storage.load_profile()
+
+if st.query_params.get("reset_quiz"):
+    profile["quiz_complete"] = False
+    storage.save_profile(profile)
+    st.query_params.clear()
+
 onboarding_active = not profile.get("quiz_complete")
 
 st.set_page_config(
