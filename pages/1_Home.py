@@ -324,43 +324,6 @@ div[class*="st-key-lib_more_wrap_"] div[data-testid="stButton"] > button:hover {
     opacity: 1 !important;
 }}
 
-/* ---------- Add Book tile ---------- */
-.home-add-tile {{
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    min-height: 300px;
-    background: rgba(139,92,246,0.03);
-    border: 1.5px dashed rgba(139,92,246,0.35);
-    border-radius: 20px;
-    text-decoration: none;
-    transition: border-color 200ms ease, background 200ms ease, transform 200ms ease;
-}}
-.home-add-tile:hover {{
-    border-color: {ACCENT};
-    background: rgba(139,92,246,0.08);
-    transform: translateY(-4px);
-    box-shadow: 0 14px 28px rgba(139,92,246,0.22);
-}}
-.home-add-plus-circle {{
-    width: 52px;
-    height: 52px;
-    border-radius: 50%;
-    border: 1.5px solid {ACCENT};
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 1.6rem;
-    color: {ACCENT};
-    font-weight: 300;
-    margin-bottom: 10px;
-    transition: background 200ms ease, color 200ms ease;
-}}
-.home-add-tile:hover .home-add-plus-circle {{ background: {ACCENT}; color: {TEXT}; }}
-.home-add-label {{ color: {TEXT_SOFT}; font-size: 0.85rem; font-weight: 600; }}
-
 /* ---------- Continue Reading ---------- */
 div[class*="st-key-cr_card_"] {{
     position: relative;
@@ -471,14 +434,6 @@ STATUS_ICONS = [
     ("currently_reading", "✓", "Mark as Currently Reading"),
     ("want_to_read", "♡", "Add to Wishlist"),
 ]
-_ADD_TILE_HTML = (
-    '<a href="#home-search-anchor" class="home-add-tile">'
-    '<div class="home-add-plus-circle">+</div>'
-    '<div class="home-add-label">Add Book</div>'
-    "</a>"
-)
-
-
 def _section_header_html(emoji: str, title: str) -> str:
     return (
         '<div class="home-section-title-row">'
@@ -637,17 +592,13 @@ def _render_library_card(book: dict) -> None:
 
 def _render_library_grid(books: list) -> None:
     st.markdown(_section_header_html("📚", "Your Library"), unsafe_allow_html=True)
-    items = books + [None]  # trailing None renders the Add Book tile
     with st.container(key="home_library_actions"):
-        for row_start in range(0, len(items), LIBRARY_GRID_COLUMNS):
-            row = items[row_start:row_start + LIBRARY_GRID_COLUMNS]
+        for row_start in range(0, len(books), LIBRARY_GRID_COLUMNS):
+            row = books[row_start:row_start + LIBRARY_GRID_COLUMNS]
             cols = st.columns(LIBRARY_GRID_COLUMNS)
             for col, item in zip(cols, row):
                 with col:
-                    if item is None:
-                        st.markdown(_ADD_TILE_HTML, unsafe_allow_html=True)
-                    else:
-                        _render_library_card(item)
+                    _render_library_card(item)
 
 
 header_cols = st.columns([3, 1])
