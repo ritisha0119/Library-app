@@ -7,12 +7,19 @@ user (against a real Google Books match) before it's added to the library.
 
 import os
 import re
+import shutil
 
 import pytesseract
 from PIL import Image
 
 
 def _configure_tesseract() -> bool:
+    """Windows dev machines need an explicit path -- the installer doesn't
+    put tesseract.exe on PATH. Linux (Streamlit Community Cloud, via
+    packages.txt's `tesseract-ocr` apt package) and Mac (Homebrew) both
+    install it onto PATH already, where pytesseract's own default
+    tesseract_cmd="tesseract" finds it without any of this -- shutil.which
+    here is only to make is_available() correctly report that."""
     candidates = [
         r"C:\Program Files\Tesseract-OCR\tesseract.exe",
         os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Tesseract-OCR", "tesseract.exe"),
@@ -21,7 +28,7 @@ def _configure_tesseract() -> bool:
         if path and os.path.exists(path):
             pytesseract.pytesseract.tesseract_cmd = path
             return True
-    return False
+    return shutil.which("tesseract") is not None
 
 
 _TESSERACT_READY = _configure_tesseract()
