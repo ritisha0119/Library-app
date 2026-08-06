@@ -140,6 +140,13 @@ def _call_groq(prompt: str, temperature: float, max_tokens: int):
     except groq.APIConnectionError as exc:
         _last_error = f"Couldn't reach Groq: {exc}"
         return None
+    except Exception as exc:
+        # Catches errors below the SDK's own exception hierarchy -- e.g. a
+        # PermissionError surfacing from the local network/security stack
+        # (antivirus HTTPS interception, VPN, etc.) during the TLS handshake,
+        # which groq.APIConnectionError does not wrap.
+        _last_error = f"Couldn't reach Groq: {exc}"
+        return None
 
     try:
         content = resp.choices[0].message.content

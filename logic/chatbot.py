@@ -299,6 +299,14 @@ def stream_reply(conversation: list, dna: dict, library_summary: str, entity: di
         _last_error = f"Couldn't reach Groq: {exc}"
         yield f"Something went wrong reaching Groq: {exc}"
         return
+    except Exception as exc:
+        # Catches errors below the SDK's own exception hierarchy -- e.g. a
+        # PermissionError surfacing from the local network/security stack
+        # (antivirus HTTPS interception, VPN, etc.) during the TLS handshake,
+        # which groq.APIConnectionError does not wrap.
+        _last_error = f"Couldn't reach Groq: {exc}"
+        yield f"Something went wrong reaching Groq: {exc}"
+        return
 
     got_any = False
     try:
@@ -307,7 +315,7 @@ def stream_reply(conversation: list, dna: dict, library_summary: str, entity: di
             if delta:
                 got_any = True
                 yield delta
-    except groq.GroqError as exc:
+    except Exception as exc:
         _last_error = f"Groq stream dropped: {exc}"
         if not got_any:
             yield f"Something went wrong reaching Groq: {exc}"

@@ -34,6 +34,7 @@ else:
     st.navigation([
         st.Page("pages/1_Home.py", title="Home", icon="🏠", default=True),
         st.Page("pages/0_Recommendations.py", title="Recommendations", icon="✨"),
+        st.Page("pages/2_Wishlist.py", title="Wishlist", icon="💜"),
         st.Page("pages/3_Scanner.py", title="Scanner", icon="📸"),
         st.Page("pages/4_Companion.py", title="Companion", icon="💬"),
         st.Page("pages/5_Dashboard.py", title="Reading Journey", icon="📊"),
