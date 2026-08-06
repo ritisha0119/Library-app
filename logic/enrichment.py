@@ -331,7 +331,7 @@ def get_or_enrich_by_metadata(
     return enriched
 
 
-def resolve_favorite_books(favorite_books: list, timeout: int = 90) -> list:
+def resolve_favorite_books(favorite_books: list, timeout: int = 8) -> list:
     """Resolves each onboarding Q4 pick to enrichment-quality metadata --
     local DB match first (reuses the normal cached-or-generate path), else
     a one-off grounded enrichment call using Google Books metadata already
@@ -339,21 +339,30 @@ def resolve_favorite_books(favorite_books: list, timeout: int = 90) -> list:
     ~3-10 books); a book that can't be resolved within `timeout` is
     skipped and logged, never blocks onboarding.
 
-    The default was 8s under the OpenRouter/Gemini providers this replaced
-    (real API calls, seconds not minutes). Raised to 90s so a handful of
-    fast local cache hits still resolve promptly -- but on this machine's
-    measured Ollama throughput (CPU-only, ~10s/output-token, 30-70+ minutes
-    for one uncached book), a *newly generated* enrichment realistically
-    cannot finish inside any timeout short enough to keep onboarding
-    interactive. That's a hardware-speed limitation, not a bug: this
-    function's timeout-and-skip design is exactly the safety valve meant
-    for a slow/unavailable provider, so onboarding still completes
-    normally with those books simply left unresolved (recommendation
-    scoring already degrades gracefully when favorite_books_enriched is
-    empty). Newly added books not yet in the local DB will still pick up
-    real enrichment later via Phase 2 (recommendation candidate pools) or
-    Phase 4 (database/enrich_remaining.py) once Ollama has had time to
-    process them in the background."""
+    8s matches the old OpenRouter/Gemini providers' real-API-call latency,
+    enough for fast local cache hits to resolve. It is NOT enough for a
+    *newly generated* enrichment on this machine's measured Ollama
+    throughput (CPU-only, ~10s/output-token, 30-70+ minutes for one
+    uncached book) -- that's fine, this timeout-and-skip design is exactly
+    the safety valve meant for a slow/unavailable provider, so onboarding
+    still completes normally with those books simply left unresolved
+    (recommendation scoring already degrades gracefully when
+    favorite_books_enriched is empty). Newly added books not yet in the
+    local DB will still pick up real enrichment later via Phase 2
+    (recommendation candidate pools) or Phase 4
+    (database/enrich_remaining.py) once Ollama has had time to process
+    them in the background.
+
+    CRITICAL: does NOT use `with ThreadPoolExecutor(...) as executor`.
+    That context manager's __exit__ calls shutdown(wait=True), which
+    blocks until every submitted thread finishes -- completely defeating
+    the `timeout` on as_completed() below, since Python can't forcibly
+    kill a running thread. A single uncached book was silently turning an
+    "8 second" (or, before this fix, "90 second") wait into a 30-70+
+    *minute* freeze of the whole app (Streamlit is single-threaded).
+    shutdown(wait=False) lets this function return on schedule while the
+    straggler(s) keep running in the background -- their result still
+    gets cached via _save_enriched for next time, so no work is wasted."""
     if not favorite_books:
         return []
 
@@ -369,7 +378,8 @@ def resolve_favorite_books(favorite_books: list, timeout: int = 90) -> list:
         )
 
     resolved = []
-    with ThreadPoolExecutor(max_workers=min(10, len(favorite_books))) as executor:
+    executor = ThreadPoolExecutor(max_workers=min(10, len(favorite_books)))
+    try:
         futures = {executor.submit(_resolve_one, fb): fb for fb in favorite_books}
         try:
             for future in as_completed(futures, timeout=timeout):
@@ -388,4 +398,6 @@ def resolve_favorite_books(favorite_books: list, timeout: int = 90) -> list:
                 "resolve_favorite_books timed out after %ss with %d/%d books resolved",
                 timeout, len(resolved), len(favorite_books),
             )
+    finally:
+        executor.shutdown(wait=False)
     return resolved
