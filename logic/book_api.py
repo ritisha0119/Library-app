@@ -30,7 +30,14 @@ def search_books(query: str, max_results: int = 8):
     if not query or not query.strip():
         return []
 
-    params = {"q": query.strip(), "maxResults": max_results}
+    # country=US -- some volumes are region-restricted, and Google Books
+    # rejects the whole request with a 403 ("Cannot determine user location
+    # for geographically restricted operation") when it can't geolocate the
+    # caller's IP, which datacenter IPs (e.g. Streamlit Community Cloud)
+    # never resolve to a real country. An explicit country sidesteps that
+    # lookup entirely; it only affects region-availability metadata, not
+    # which books are found.
+    params = {"q": query.strip(), "maxResults": max_results, "country": "US"}
     api_key = os.environ.get("GOOGLE_BOOKS_API_KEY")
     if api_key:
         params["key"] = api_key
