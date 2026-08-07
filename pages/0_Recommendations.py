@@ -132,15 +132,6 @@ PAGE_CSS = """
     letter-spacing: 0.03em;
 }
 
-/* Right filter panel */
-.reco-panel-title {
-    font-family: 'Inter', sans-serif;
-    color: #FFFFFF;
-    font-weight: 700;
-    font-size: 1.05rem;
-    margin-bottom: 10px;
-}
-
 /* Buttons */
 div[data-testid="stButton"] > button {
     background-color: #8B5CF6;
@@ -249,7 +240,7 @@ def _render_hero(rec: dict, profile: dict) -> None:
         "</div>"
     )
     st.markdown(hero_html, unsafe_allow_html=True)
-    ui_components.action_controls(rec, key_prefix=f"hero_{rec['google_id']}", more_like_this=_more_like_this)
+    ui_components.action_controls(rec, key_prefix=f"hero_{rec['google_id']}", more_like_this=_more_like_this, add_label="💜 Add to Wishlist")
 
 
 def _render_grid(recs: list, profile: dict) -> None:
@@ -261,57 +252,13 @@ def _render_grid(recs: list, profile: dict) -> None:
                 badge = f"{rec.get('ai_match', 0)}% Match"
                 st.markdown(ui_components.book_card_html(rec, badge=badge), unsafe_allow_html=True)
                 if st.button("View", key=f"grid_view_{rec['google_id']}", width="stretch"):
-                    ui_components.open_book_popup(rec, profile, more_like_this=_more_like_this)
-
-
-def _current_filters() -> dict:
-    return {
-        "genres": st.session_state.get("reco_filter_genres", []),
-        "moods": st.session_state.get("reco_filter_moods", []),
-        "themes": st.session_state.get("reco_filter_themes", []),
-    }
-
-
-def _render_filter_panel() -> None:
-    with st.container(border=True):
-        st.markdown('<div class="reco-panel-title">Refine Recommendations</div>', unsafe_allow_html=True)
-        st.multiselect("Genre", recommendation_engine.FILTER_GENRE_OPTIONS, key="reco_filter_genres")
-        st.multiselect("Mood", recommendation_engine.FILTER_MOOD_OPTIONS, key="reco_filter_moods")
-        st.multiselect("Theme", recommendation_engine.FILTER_THEME_OPTIONS, key="reco_filter_themes")
-        if st.button("Apply Filters", key="reco_apply_filters", width="stretch"):
-            filters = _current_filters()
-            batch = st.session_state.get("recs_batch", [])
-            profile = st.session_state.get("recs_profile", {})
-            # Always source fresh candidates for the selected filters (not just
-            # when the cached batch comes up short) — the batch was built from
-            # the quiz/DNA profile alone and can easily contain zero books in a
-            # newly selected genre, so merely re-scoring it can't surface one.
-            # Excludes every book already shown this session (across Google
-            # Books, Open Library, and Gutendex) so re-applying filters keeps
-            # surfacing genuinely new books instead of the same popular ones.
-            if any(filters.values()):
-                seen_ids = st.session_state.get("reco_seen_ids", set())
-                with st.spinner("Finding books that match your filters..."):
-                    extra = recommendation_engine.source_filter_candidates(
-                        batch, profile, filters, needed=GRID_TARGET_COUNT, exclude_ids=seen_ids
-                    )
-                if extra:
-                    st.session_state["recs_batch"] = batch + extra
-                    _track_seen(extra)
-                else:
-                    st.toast("Couldn't find more new books for this filter combination right now — try again shortly.")
-            st.rerun()
+                    ui_components.open_book_popup(rec, profile, more_like_this=_more_like_this, add_label="💜 Add to Wishlist")
 
 
 st.markdown('<div class="reco-header-title">✨ Recommendations</div>', unsafe_allow_html=True)
 st.markdown(
     '<div class="reco-header-sub">Books selected especially for your reading taste.</div>',
     unsafe_allow_html=True,
-)
-ui_components.render_search_bar(
-    key_prefix="reco", mode="popup",
-    profile=st.session_state.get("recs_profile") or taste_profile.build_user_profile(),
-    more_like_this=_more_like_this,
 )
 
 if not recommendation_engine.is_configured():
@@ -372,22 +319,21 @@ else:
         profile = st.session_state.get("recs_profile", {})
         hidden = st.session_state.get("reco_hidden_ids", set())
 
-        main_col, side_col = st.columns([7, 3], gap="large")
+        visible_batch = [r for r in st.session_state.get("recs_batch", []) if r["google_id"] not in hidden]
+        # No filter UI on this page anymore -- an all-empty filters dict is
+        # exactly rank_with_filters' own no-filters-selected fast path
+        # (`if not any(filters.values())`), so this stays a pure AI-match
+        # ranking with no engine change needed.
+        ranked = recommendation_engine.rank_with_filters(
+            visible_batch, profile, {"genres": [], "moods": [], "themes": []}, target_count=GRID_TARGET_COUNT
+        )
 
-        with side_col:
-            _render_filter_panel()
-
-        with main_col:
-            visible_batch = [r for r in st.session_state.get("recs_batch", []) if r["google_id"] not in hidden]
-            filters = _current_filters()
-            ranked = recommendation_engine.rank_with_filters(visible_batch, profile, filters, target_count=GRID_TARGET_COUNT)
-
-            if not ranked:
-                st.info("No books match your filters yet — try adjusting your selections and applying again.")
-            else:
-                with st.spinner("Loading covers...", show_time=False):
-                    cover_cache.warm_covers(ranked)
-                hero, grid = ranked[0], ranked[1:GRID_TARGET_COUNT]
-                _render_hero(hero, profile)
-                if grid:
-                    _render_grid(grid, profile)
+        if not ranked:
+            st.info("Still working on your recommendations — click Refresh in a moment.")
+        else:
+            with st.spinner("Loading covers...", show_time=False):
+                cover_cache.warm_covers(ranked)
+            hero, grid = ranked[0], ranked[1:GRID_TARGET_COUNT]
+            _render_hero(hero, profile)
+            if grid:
+                _render_grid(grid, profile)

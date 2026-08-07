@@ -1,9 +1,9 @@
 """LQMusic — "Music curated for your books."
 
 UI-only redesign. Every backend call below (music_moods, official_playlists,
-music_links, saved_moods, storage, taste_profile) is unchanged from the
-previous version of this page — same functions, same arguments, same return
-shapes. Only the layout/CSS/HTML around them changed.
+music_links, saved_moods, storage) is unchanged from the previous version of
+this page — same functions, same arguments, same return shapes. Only the
+layout/CSS/HTML around them changed.
 
 Mood/session generation stays lazy (only fires on click, cached in
 session_state per book) so this page doesn't compound the kind of slowness
@@ -15,7 +15,7 @@ import random
 
 import streamlit as st
 
-from logic import music_links, music_moods, official_playlists, saved_moods, storage, taste_profile
+from logic import music_links, music_moods, official_playlists, saved_moods, storage
 
 st.set_page_config(page_title="LQMusic - LoreQ AI", page_icon="🎧", layout="wide")
 
@@ -240,14 +240,6 @@ PAGE_CSS = f"""
 .lq-poster-title {{ color: {TEXT}; font-weight: 800; font-size: 1.1rem; line-height: 1.25; }}
 .lq-poster-book {{ color: {ACCENT2}; font-weight: 600; font-size: 0.8rem; margin: 3px 0 6px 0; }}
 .lq-poster-desc {{ color: #D4D4D8; font-size: 0.78rem; line-height: 1.4; }}
-
-/* ---- Because You Read chip rows ---- */
-.lq-bcy-heading {{ color: {TEXT}; font-weight: 700; font-size: 1.02rem; margin: 22px 0 12px 0; }}
-.lq-bcy-heading em {{ color: {ACCENT2}; font-style: normal; }}
-.lq-chip {{
-    display: inline-flex; align-items: center; gap: 6px; background: {CARD}; border: 1px solid {BORDER};
-    border-radius: 999px; padding: 8px 14px; font-size: 0.82rem; color: {TEXT}; margin: 0 8px 8px 0;
-}}
 
 /* ---- Generic glass card (Recently Explored / empty states / skeleton) ---- */
 .lq-glass {{ background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 20px; padding: 18px;
@@ -655,63 +647,6 @@ def _render_featured(books: list) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Section 3: Because You Read...
-# ---------------------------------------------------------------------------
-
-def _signal_books(books: list, limit: int = 3) -> list:
-    rated = [b for b in books if (b.get("rating") or 0) >= 4]
-    if rated:
-        rated.sort(key=lambda b: b.get("rating") or 0, reverse=True)
-        return rated[:limit]
-    profile = taste_profile.build_user_profile()
-    fav_genres = {g.lower() for g in (profile.get("genres") or [])}
-    if fav_genres:
-        def _matches(b):
-            g = b.get("genre") or []
-            g = [g] if isinstance(g, str) else g
-            return any(x.lower() in fav_genres for x in g)
-        matched = [b for b in books if _matches(b)]
-        if matched:
-            return matched[:limit]
-    return books[:limit]
-
-
-def _render_because_you_read(books: list) -> None:
-    signal = _signal_books(books)
-    if not signal:
-        return
-    st.markdown('<div class="lq-section-title">💜 Because You Read...</div>'
-                '<div class="lq-section-sub">Built from your library, ratings and reading taste.</div>',
-                unsafe_allow_html=True)
-
-    for book in signal:
-        st.markdown(f'<div class="lq-bcy-heading">Because you loved <em>{html_lib.escape(book["title"])}</em></div>',
-                     unsafe_allow_html=True)
-        cached = _moods_cache().get(book["id"])
-        if not cached:
-            official = official_playlists.find_official_playlist(book["title"])
-            if official:
-                cached = ("official", official)
-                _moods_cache()[book["id"]] = cached
-        if cached:
-            _mini_chip_row(cached)
-        else:
-            if st.button(f"Discover the sound of {book['title']}", key=f"bcy_{book['id']}"):
-                result = _generate_and_cache(book)
-                if result:
-                    st.rerun()
-
-
-def _mini_chip_row(result: tuple) -> None:
-    kind, payload = result
-    if kind == "official":
-        st.markdown(f'<span class="lq-chip">⭐ Official Playlist</span>', unsafe_allow_html=True)
-        return
-    chips = "".join(f'<span class="lq-chip">{_split_label(m["label"])[0]} {html_lib.escape(_split_label(m["label"])[1])}</span>' for m in payload)
-    st.markdown(chips, unsafe_allow_html=True)
-
-
-# ---------------------------------------------------------------------------
 # Section 4: Recently Explored (reframed from "Continue Reading" -- no real
 # playback state exists in this app, so no fabricated progress/resume).
 # Also where "My Saved Moods" now lives (same underlying data either way).
@@ -806,8 +741,7 @@ else:
         # Rendered immediately after Featured (not at the page bottom) so the
         # Spotify/YouTube links from clicking "Generate"/"Play" on a book
         # above show up right where the user is looking, instead of requiring
-        # a long scroll past Because You Read / Recently Explored / Reading
-        # Sessions to find them.
+        # a long scroll past Recently Explored / Reading Sessions to find them.
         focused_id = st.session_state.get("lq_focused_book_id")
         if focused_id:
             focused_book = next((b for b in books if b["id"] == focused_id), None)
@@ -817,8 +751,6 @@ else:
                     st.divider()
                     st.markdown(f'<div class="lq-section-title">🎵 Now Exploring: {html_lib.escape(focused_book["title"])}</div>', unsafe_allow_html=True)
                     _mood_result_block(focused_book, result, key_prefix=f"focus_{focused_book['id']}")
-
-        _render_because_you_read(books)
 
     _render_recently_explored()
     _render_reading_sessions()
