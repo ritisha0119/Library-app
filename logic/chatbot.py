@@ -144,6 +144,23 @@ def resolve_book(title: str, author: str | None) -> dict | None:
     return book
 
 
+def build_companion_context(book: dict) -> dict:
+    """The dict shape st.session_state["companion_context"]["current_book"]
+    expects -- shared by every "Ask about this book" entry point (Home's
+    library-card popover, Recommendations' action_controls, Reading
+    Journey's "Open Reading Companion") so they all pre-seed Companion
+    identically instead of each hand-rolling their own subset of fields.
+    Accepts any book-shaped dict (library record, Google Books search
+    result, recommendation candidate) -- reads only common keys, tolerant
+    of ones that don't apply (e.g. a recommendation has no "total_pages")."""
+    return {
+        "title": book.get("title", ""), "author": book.get("author", ""),
+        "genre": book.get("genre", []), "description": book.get("description", ""),
+        "page_count": book.get("total_pages") or book.get("page_count", 0),
+        "cover_url": book.get("cover_url", ""),
+    }
+
+
 def local_themes_for(book: dict) -> list | None:
     """Returns a real theme/genre list from the local enrichment cache if
     this book is in the 257K-book local DB, else None (caller falls back to

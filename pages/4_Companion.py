@@ -1,9 +1,13 @@
 """AI Reading Companion — a book-expert conversational chat page.
 
-UI only; all retrieval/generation logic lives in logic/chatbot.py. Kept
-deliberately minimal per spec: no history sidebar, no suggested prompts, no
-extra buttons/toolbars, no attachments/voice, no nav changes — just a clean
-chat, styled with LoreQ's established dark/purple visual language.
+UI only; all retrieval/generation logic lives in logic/chatbot.py. No
+history sidebar, no attachments/voice, no nav changes -- just a clean chat,
+styled with LoreQ's established dark/purple visual language. Does show
+starter-prompt chips on the empty state (a deliberate reversal of an earlier
+"no suggested prompts" decision -- landing on a blank chat area with no cue
+what to ask was a real dead end, especially arriving here via a book's "Ask
+about this book" action with no visible confirmation Companion knows which
+book).
 """
 
 import html as html_lib
@@ -81,6 +85,21 @@ div[data-testid="stChatMessage"] {{
 
 div[data-testid="stChatInput"] {{ background: {CARD} !important; border: 1px solid {BORDER} !important;
     border-radius: 16px !important; }}
+
+/* Empty state -- same structural pattern as pages/2_Wishlist.py / pages/6_LQMusic.py:
+   centered icon, bold title, soft supporting line, then action buttons. */
+.cmp-empty {{ text-align: center; padding: 50px 20px 30px 20px; }}
+.cmp-empty-icon {{ font-size: 2.6rem; color: {ACCENT}; opacity: 0.9; margin-bottom: 14px; }}
+.cmp-empty-title {{ color: {TEXT}; font-size: 1.15rem; font-weight: 800; margin-bottom: 6px; }}
+.cmp-empty-sub {{ color: {TEXT_SOFT}; font-size: 0.88rem; margin-bottom: 22px; }}
+[class*="st-key-cmp_starter_"] div[data-testid="stButton"] > button {{
+    background: {CARD} !important; color: {TEXT} !important; border: 1px solid {BORDER} !important;
+    border-radius: 14px !important; font-weight: 500 !important; font-size: 0.85rem !important;
+    padding: 0.7rem 1rem !important; white-space: normal !important;
+}}
+[class*="st-key-cmp_starter_"] div[data-testid="stButton"] > button:hover {{
+    border-color: {ACCENT} !important; transform: translateY(-2px);
+}}
 </style>
 """
 st.markdown(PAGE_CSS, unsafe_allow_html=True)
@@ -192,14 +211,10 @@ def _build_retrieved(entity: dict, current_book: dict | None) -> tuple:
     return None, None
 
 
-for msg in st.session_state.companion_messages:
-    with st.chat_message(msg["role"], avatar="🧑" if msg["role"] == "user" else "💬"):
-        if msg.get("card"):
-            _render_card(msg["card"])
-        _bubble(msg["role"], msg["content"])
-
-prompt = st.chat_input("Ask about a book, author, or character...")
-if prompt:
+def _handle_user_message(prompt: str) -> None:
+    """The whole reply flow for one user turn -- shared by st.chat_input's
+    normal submission and the empty-state starter-prompt buttons below,
+    since st.chat_input can't be pre-filled or programmatically submitted."""
     st.session_state.companion_messages.append({"role": "user", "content": prompt})
     with st.chat_message("user", avatar="🧑"):
         _bubble("user", prompt)
@@ -240,3 +255,64 @@ if prompt:
         full_reply = st.write_stream(_stream_with_indicator(reply_stream, indicator))
 
     st.session_state.companion_messages.append({"role": "assistant", "content": full_reply, "card": card})
+
+
+def _render_empty_state() -> None:
+    """Starter prompts for a blank conversation -- contextual to whether a
+    book was already pre-seeded (e.g. via a book card's "Ask about this
+    book" action, see logic/chatbot.py::build_companion_context) or this is
+    a cold, general visit to Companion."""
+    current_book = st.session_state.companion_context.get("current_book")
+    if current_book:
+        title = current_book.get("title") or "this book"
+        st.markdown(
+            '<div class="cmp-empty cmp-fade">'
+            '<div class="cmp-empty-icon">💬</div>'
+            f'<div class="cmp-empty-title">Ask me about {html_lib.escape(title)}</div>'
+            '<div class="cmp-empty-sub">Pick a question below, or type your own.</div>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+        prompts = [
+            f"What's {title} about?",
+            "What do readers say about it?",
+            "Are there any twists I should brace for?",
+            "What should I read next if I love this one?",
+        ]
+    else:
+        st.markdown(
+            '<div class="cmp-empty cmp-fade">'
+            '<div class="cmp-empty-icon">💬</div>'
+            '<div class="cmp-empty-title">What would you like to talk about?</div>'
+            '<div class="cmp-empty-sub">Ask about a book, an author, or your next read.</div>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+        prompts = [
+            "What should I read next?",
+            "Recommend something similar to my favorites.",
+            "Help me choose between two books.",
+            "What themes show up across the books I love?",
+        ]
+
+    cols = st.columns(2)
+    for i, chip in enumerate(prompts):
+        with cols[i % 2]:
+            with st.container(key=f"cmp_starter_{i}"):
+                if st.button(chip, key=f"cmp_starter_btn_{i}", width="stretch"):
+                    _handle_user_message(chip)
+                    st.rerun()
+
+
+for msg in st.session_state.companion_messages:
+    with st.chat_message(msg["role"], avatar="🧑" if msg["role"] == "user" else "💬"):
+        if msg.get("card"):
+            _render_card(msg["card"])
+        _bubble(msg["role"], msg["content"])
+
+if not st.session_state.companion_messages:
+    _render_empty_state()
+
+prompt = st.chat_input("Ask about a book, author, or character...")
+if prompt:
+    _handle_user_message(prompt)

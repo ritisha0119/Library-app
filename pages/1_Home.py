@@ -25,9 +25,18 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import cover_cache, dashboard, journal, library, storage, ui_components
+from logic import chatbot, cover_cache, dashboard, journal, library, storage, ui_components
 
 st.set_page_config(page_title="Home - LoreQ AI", page_icon="🏠", layout="wide")
+
+# One-shot post-onboarding redirect: the Reading DNA reveal screen's "See My
+# Recommendations" CTA can't switch_page there directly (Recommendations
+# isn't registered in app.py's navigation until onboarding_active flips
+# False, which only happens on the rerun that lands here first) -- so it
+# sets this flag instead, and Home, always the first page onboarding exits
+# to, forwards the user on to Recommendations before rendering anything else.
+if st.session_state.pop("post_onboarding_redirect", None):
+    st.switch_page("pages/0_Recommendations.py")
 
 BG = "#0B0915"
 CARD = "#141122"
@@ -270,7 +279,7 @@ div[class*="st-key-lib_more_wrap_"] {{
     right: 20px;
     z-index: 3;
 }}
-div[class*="st-key-lib_more_wrap_"] div[data-testid="stButton"] > button {{
+div[class*="st-key-lib_more_wrap_"] [data-testid="stPopoverButton"] {{
     width: 30px !important;
     height: 30px !important;
     min-height: unset !important;
@@ -282,9 +291,22 @@ div[class*="st-key-lib_more_wrap_"] div[data-testid="stButton"] > button {{
     font-size: 1rem !important;
     box-shadow: none !important;
 }}
-div[class*="st-key-lib_more_wrap_"] div[data-testid="stButton"] > button:hover {{
+div[class*="st-key-lib_more_wrap_"] [data-testid="stPopoverButton"]:hover {{
     background: rgba(139,92,246,0.55) !important;
     transform: scale(1.06);
+}}
+/* Popover dropdown body -- unstyled default is light/white, breaks the
+   dark theme (same fix as pages/2_Wishlist.py's Details popover). */
+[data-testid="stPopoverBody"] {{
+    background: {CARD} !important; border: 1px solid {BORDER} !important; border-radius: 14px !important;
+    box-shadow: 0 14px 34px rgba(0,0,0,.55) !important;
+}}
+[data-testid="stPopoverBody"] div[data-testid="stButton"] > button {{
+    background: transparent !important; color: {TEXT} !important; border: none !important;
+    text-align: left !important; justify-content: flex-start !important; font-weight: 500 !important;
+}}
+[data-testid="stPopoverBody"] div[data-testid="stButton"] > button:hover {{
+    background: rgba(139,92,246,0.14) !important;
 }}
 
 /* Compact 4-icon action row */
@@ -570,8 +592,15 @@ def _render_library_card(book: dict) -> None:
     with st.container(key=f"lib_card_{book['id']}"):
         st.markdown(_library_card_html(book), unsafe_allow_html=True)
         with st.container(key=f"lib_more_wrap_{book['id']}"):
-            if st.button("⋮", key=f"lib_more_{book['id']}", help="Remove from Library"):
-                _confirm_remove_dialog(book)
+            with st.popover("⋮"):
+                if st.button("💬 Ask about this book", key=f"lib_ask_{book['id']}", width="stretch"):
+                    st.session_state["companion_context"] = {"current_book": chatbot.build_companion_context(book)}
+                    st.switch_page("pages/4_Companion.py")
+                if st.button("📔 Journal this", key=f"lib_journal_{book['id']}", width="stretch"):
+                    st.session_state["journal_target_book"] = book
+                    st.switch_page("pages/7_Reading_Journal.py")
+                if st.button("🗑️ Remove from Library", key=f"lib_remove_{book['id']}", width="stretch"):
+                    _confirm_remove_dialog(book)
 
         cols = st.columns(4)
         for col, (status, emoji, help_text) in zip(cols[:3], STATUS_ICONS):
@@ -585,9 +614,6 @@ def _render_library_card(book: dict) -> None:
             if st.button("🎧", key=f"lib_music_{book['id']}", width="stretch", help="LQ Music"):
                 st.session_state["lq_focused_book_id"] = book["id"]
                 st.switch_page("pages/6_LQMusic.py")
-        # Extension point for future per-book actions (AI Companion, Book
-        # DNA, Notes, Quotes, Share): add them inside the "..." popover
-        # above rather than growing this row further.
 
 
 def _render_library_grid(books: list) -> None:

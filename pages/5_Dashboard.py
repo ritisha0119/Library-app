@@ -15,7 +15,7 @@ from datetime import date
 
 import streamlit as st
 
-from logic import cover_cache, dashboard, journal, storage
+from logic import chatbot, cover_cache, dashboard, journal, quiz, storage
 
 st.set_page_config(page_title="Reading Journey - LoreQ AI", page_icon="📊", layout="wide")
 
@@ -197,6 +197,15 @@ PAGE_CSS = f"""
 .ry-memory-quote {{ font-family: 'Playfair Display', serif; color: {TEXT}; font-size: 1rem; line-height: 1.5; margin: 10px 0 10px 0; font-style: italic; }}
 .ry-milestone-text {{ color: {TEXT}; font-size: 0.95rem; margin: 10px 0 4px 0; }}
 
+/* ---- Reading DNA card ---- */
+.ry-dna-kicker {{ color: {ACCENT2}; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.78rem; margin-bottom: 10px; }}
+.ry-dna-headline {{ font-family: 'Playfair Display', serif; color: {TEXT}; font-size: 1.35rem; font-weight: 700; margin-bottom: 18px; }}
+.ry-dna-block {{ margin-bottom: 14px; }}
+.ry-dna-label {{ color: {TEXT_SOFT}; font-weight: 700; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }}
+.ry-dna-chip {{ display: inline-block; background: rgba(139,92,246,0.14); border: 1px solid rgba(139,92,246,0.35);
+    color: {ACCENT2}; border-radius: 999px; padding: 4px 12px; font-size: 0.78rem; font-weight: 600; margin: 2px 6px 2px 0; }}
+.ry-dna-text {{ color: {TEXT}; font-size: 0.95rem; font-weight: 600; }}
+
 /* ---- Buttons ---- */
 div[data-testid="stButton"] > button {{
     border-radius: 12px !important; font-weight: 600 !important; font-size: 0.85rem !important;
@@ -208,7 +217,8 @@ div[data-testid="stButton"] > button:hover {{ border-color: {ACCENT} !important;
 .st-key-ry_update_progress div[data-testid="stButton"] > button,
 .st-key-ry_choose_first div[data-testid="stButton"] > button,
 .st-key-ry_choose_new div[data-testid="stButton"] > button,
-.st-key-ry_progress_save div[data-testid="stButton"] > button {{
+.st-key-ry_progress_save div[data-testid="stButton"] > button,
+.st-key-ry_retake_quiz div[data-testid="stButton"] > button {{
     background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%) !important; border: none !important; color: #fff !important;
     box-shadow: 0 10px 24px rgba(139,92,246,0.35) !important;
 }}
@@ -218,14 +228,6 @@ div[data-testid="stDialog"] {{ animation: ry-pop-in 180ms ease; }}
 </style>
 """
 st.markdown(PAGE_CSS, unsafe_allow_html=True)
-
-
-def _companion_book_payload(book: dict) -> dict:
-    return {
-        "title": book.get("title", ""), "author": book.get("author", ""),
-        "genre": book.get("genre", []), "description": book.get("description", ""),
-        "page_count": book.get("total_pages", 0), "cover_url": book.get("cover_url", ""),
-    }
 
 
 def _render_hero(profile: dict) -> None:
@@ -315,7 +317,7 @@ def _render_goal_card(goal: dict) -> None:
     if cols[0].button("Update Progress", key="ry_update_progress", width="stretch"):
         _update_progress_dialog(goal)
     if cols[1].button("Open Reading Companion", key="ry_open_companion", width="stretch"):
-        st.session_state["companion_context"] = {"current_book": _companion_book_payload(book)}
+        st.session_state["companion_context"] = {"current_book": chatbot.build_companion_context(book)}
         st.switch_page("pages/4_Companion.py")
 
 
@@ -450,6 +452,48 @@ def _render_milestone_card(goal: dict | None) -> None:
     )
 
 
+def _render_dna_card(profile: dict) -> None:
+    """Reading DNA, revisitable here since onboarding's reveal screen is a
+    one-time thing -- uses the exact same quiz.dna_display_items() source so
+    the fields/order never drift from what the reveal screen showed. Also
+    the one user-facing entry point for retaking the quiz (previously only
+    reachable via the undiscoverable ?reset_quiz=1 URL param)."""
+    dna = profile.get("reading_dna", {})
+    items = quiz.dna_display_items(dna)
+    if not items:
+        return
+
+    reader_type = dna.get("reader_type") or "The Curious Reader"
+    blocks_html = []
+    for item in items:
+        if item["label"] == "Reader Type":
+            continue  # already the headline below
+        if item["kind"] == "chips":
+            value_html = "".join(f'<span class="ry-dna-chip">{html_lib.escape(str(v))}</span>' for v in item["value"])
+        else:
+            value_html = f'<div class="ry-dna-text">{html_lib.escape(str(item["value"]))}</div>'
+        blocks_html.append(
+            f'<div class="ry-dna-block">'
+            f'<div class="ry-dna-label">{html_lib.escape(item["label"])}</div>'
+            f'{value_html}'
+            f'</div>'
+        )
+
+    st.markdown(
+        f'<div class="ry-card ry-fade">'
+        f'<div class="ry-dna-kicker">🧬 YOUR READING DNA</div>'
+        f'<div class="ry-dna-headline">{html_lib.escape(reader_type)}</div>'
+        f'{"".join(blocks_html)}'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+    with st.container(key="ry_retake_quiz"):
+        if st.button("Retake Quiz", key="ry_retake_quiz_btn", width="stretch"):
+            dashboard.reset_quiz()
+            st.rerun()
+
+
 # ---------------------------------------------------------------------------
 # Page assembly
 # ---------------------------------------------------------------------------
@@ -479,3 +523,6 @@ with row2[0]:
     _render_memory_card(current_book_id)
 with row2[1]:
     _render_milestone_card(goal)
+
+st.divider()
+_render_dna_card(profile)

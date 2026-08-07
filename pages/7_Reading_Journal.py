@@ -93,17 +93,29 @@ profile = storage.load_profile()
 books = storage.load_books()
 goal = dashboard.get_current_goal(profile, books)
 
-if goal:
-    book = goal["book"]
-    cover = cover_cache.get_cover_data_uri(book)
+# One-shot override from Home's "📔 Journal this" book-card action -- lets
+# the user journal about any library book, not just the active reading
+# goal, WITHOUT changing that goal (dashboard.set_reading_goal would flip
+# the book's status to currently_reading and stamp date_started as a side
+# effect, which is wrong for a book someone just wants to jot a note about).
+# Popped, not just read, so it only applies to this one visit.
+journal_override_book = st.session_state.pop("journal_target_book", None)
+entry_book = journal_override_book or (goal["book"] if goal else None)
+
+if entry_book:
+    cover = cover_cache.get_cover_data_uri(entry_book)
+    if goal and not journal_override_book:
+        progress_line = f'<div class="rj-book-progress">{goal["progress_pages"]} / {goal["total_pages"] or "?"} pages · {goal["percent_complete"]}% complete</div>'
+    else:
+        progress_line = ""
     st.markdown(
         f'<div class="rj-card rj-fade">'
         f'<div class="rj-book-strip">'
         f'<img class="rj-book-cover" src="{html_lib.escape(cover)}"/>'
         f'<div>'
-        f'<div class="rj-book-title">{html_lib.escape(book["title"])}</div>'
-        f'<div class="rj-book-author">{html_lib.escape(book["author"])}</div>'
-        f'<div class="rj-book-progress">{goal["progress_pages"]} / {goal["total_pages"] or "?"} pages · {goal["percent_complete"]}% complete</div>'
+        f'<div class="rj-book-title">{html_lib.escape(entry_book["title"])}</div>'
+        f'<div class="rj-book-author">{html_lib.escape(entry_book["author"])}</div>'
+        f'{progress_line}'
         f'</div></div></div>', unsafe_allow_html=True,
     )
 
@@ -119,15 +131,17 @@ if goal:
     text_key = f"rj_text_{st.session_state.get('rj_text_version', 0)}"
     reflection_text = st.text_area("Reflection", key=text_key, label_visibility="collapsed",
                                     placeholder="Write freely...", height=140)
+    entry_total_pages = goal["total_pages"] if (goal and not journal_override_book) else entry_book.get("total_pages")
+    entry_progress_pages = goal["progress_pages"] if (goal and not journal_override_book) else (entry_book.get("progress_pages") or 0)
     page_number = st.number_input(
         "Page you're on", min_value=0,
-        max_value=goal["total_pages"] if goal["total_pages"] else 100000,
-        value=goal["progress_pages"], key="rj_page",
+        max_value=entry_total_pages if entry_total_pages else 100000,
+        value=entry_progress_pages, key="rj_page",
     )
 
     if st.button("Save Reflection", key="rj_save", width="stretch"):
         if reflection_text.strip():
-            entry = journal.add_entry(book, int(page_number), reflection_text.strip())
+            entry = journal.add_entry(entry_book, int(page_number), reflection_text.strip())
             st.session_state["rj_last_saved_id"] = entry["id"]
             st.session_state["rj_text_version"] = st.session_state.get("rj_text_version", 0) + 1
             st.rerun()

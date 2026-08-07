@@ -1,9 +1,18 @@
-"""First-launch onboarding flow: 5 full-screen steps (welcome -> 3 card
-questions -> live book search -> loading), no sidebar/nav chrome (that's
-suppressed by app.py's `position="hidden"` navigation call around this).
+"""First-launch onboarding flow: 6 full-screen steps (welcome -> 3 card
+questions -> live book search -> loading -> Reading DNA reveal), no
+sidebar/nav chrome (that's suppressed by app.py's `position="hidden"`
+navigation call around this).
 
 logic/quiz.py owns the question data and the Reading DNA model; this module
 owns the screens, the step state machine, and saving the result.
+
+The reveal step deliberately stays inside this same onboarding shell rather
+than handing off to the main app immediately after "loading" -- app.py's
+navigation only registers Recommendations (or any other real page) once
+`quiz_complete` is True AND `reveal_pending` is False, so the reveal screen's
+own "See My Recommendations" CTA is what actually completes onboarding and
+redirects, not the loading step. See profile["reveal_pending"] in
+logic/storage.py and the redirect check at the top of pages/1_Home.py.
 """
 
 import html
@@ -14,7 +23,7 @@ import streamlit as st
 
 from logic import book_search, enrichment, quiz, storage
 
-_STEP_ORDER = ["welcome", "q1", "q2", "q3", "q4", "loading"]
+_STEP_ORDER = ["welcome", "q1", "q2", "q3", "q4", "loading", "reveal"]
 
 _LIGHT_COLORS = {
     "BG": "#FBF6EC",
@@ -90,8 +99,6 @@ div[data-testid="stButton"] > button:hover {
 
 .onb-nav-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .onb-count { color: __TEXT_SOFT__; font-size: 0.85rem; margin: 10px 0; text-align: center; }
-.onb-debug { color: __TEXT__; background: __BG_SOFT__; border: 1px dashed __ACCENT__; border-radius: 8px;
-    padding: 8px 12px; font-size: 0.8rem; margin: 14px 0; font-family: monospace; }
 
 .onb-cta-wrap { margin-top: 22px; }
 .onb-cta-wrap .st-key-onb_begin button,
@@ -133,6 +140,12 @@ div[data-testid="stButton"] > button:hover {
 @keyframes onb-msg-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
 .onb-loading-foot { color: __TEXT_SOFT__; font-size: 0.8rem; margin-top: 20px; opacity: 0.7; }
 
+.onb-reveal-block { margin-bottom: 20px; }
+.onb-reveal-label { color: __TEXT_SOFT__; font-weight: 700; font-size: 0.78rem; text-transform: uppercase;
+    letter-spacing: 0.04em; margin-bottom: 8px; }
+.onb-reveal-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.onb-reveal-text { color: __TEXT__; font-size: 1rem; font-weight: 600; margin-bottom: 4px; }
+
 [data-testid="stSidebarNav"], [data-testid="stSidebar"] { display: none !important; }
 </style>
 """
@@ -159,12 +172,17 @@ _BOOK_SVG = """
 
 
 def _inject_css(step: str) -> None:
-    colors = _DARK_COLORS if step == "loading" else _LIGHT_COLORS
+    colors = _DARK_COLORS if step in ("loading", "reveal") else _LIGHT_COLORS
     st.markdown(_render_theme_css(colors), unsafe_allow_html=True)
 
 
-def _init_state() -> None:
-    st.session_state.setdefault("onb_step", "welcome")
+def _init_state(profile: dict) -> None:
+    # Resume on "reveal" (not "welcome") if the quiz is done but the reveal
+    # screen hasn't been dismissed yet -- reveal_pending is persisted to
+    # disk specifically so a refresh/crash on this screen doesn't lose the
+    # user's just-completed answers or restart the whole flow.
+    default_step = "reveal" if profile.get("quiz_complete") and profile.get("reveal_pending") else "welcome"
+    st.session_state.setdefault("onb_step", default_step)
     st.session_state.setdefault("onb_genres", [])
     st.session_state.setdefault("onb_elements", [])
     st.session_state.setdefault("onb_mood", None)
@@ -306,32 +324,21 @@ def _render_welcome() -> None:
         _cta("Let's Begin  →", "onb_begin", False, "q1")
 
 
-def _debug_label(text: str) -> None:
-    """TEMPORARY debug aid (per explicit request while diagnosing the
-    highlight-not-appearing bug) -- shows live session_state so selection
-    state can be confirmed independently of whether the CSS highlight is
-    visible. Remove once the highlight is confirmed working."""
-    st.markdown(f'<div class="onb-debug">DEBUG -- {html.escape(text)}</div>', unsafe_allow_html=True)
-
-
 def _render_q1() -> None:
     _question_header(1, "What kind of stories keep you hooked?", "Select up to 3", skip_to="q2")
     _card_grid(quiz.GENRE_OPTIONS, "onb_genres", max_choices=3)
-    _debug_label(f"Selected: {st.session_state['onb_genres']}")
     _cta("Next  →", "onb_next_1", len(st.session_state["onb_genres"]) < 1, "q2")
 
 
 def _render_q2() -> None:
     _question_header(2, "What makes you love a book?", "Choose up to 3", skip_to="q3")
     _card_grid(quiz.ELEMENT_OPTIONS, "onb_elements", max_choices=3)
-    _debug_label(f"Selected: {st.session_state['onb_elements']}")
     _cta("Next  →", "onb_next_2", len(st.session_state["onb_elements"]) < 1, "q3")
 
 
 def _render_q3() -> None:
     _question_header(3, "What's your reading mood most of the time?", "Choose one", skip_to="q4")
     _single_choice_grid(quiz.MOOD_OPTIONS, "onb_mood")
-    _debug_label(f"Selected: {st.session_state['onb_mood']}")
     _cta("Next  →", "onb_next_3", st.session_state["onb_mood"] is None, "q4")
 
 
@@ -357,7 +364,11 @@ def _render_book_chips() -> None:
 
 
 def _render_q4() -> None:
-    _question_header(4, "Which books have you loved?", "Search and select 3-10 books")
+    _question_header(
+        4, "Which books have you loved?",
+        "Search and select 3-10 books — or skip, you can add favorites later.",
+        skip_to="loading",
+    )
     _render_book_chips()
 
     query = st.text_input(
@@ -447,13 +458,60 @@ def _render_loading() -> None:
     profile["quiz_answers"] = answers
     profile["reading_dna"] = dna
     profile["quiz_complete"] = True
+    profile["reveal_pending"] = True
     storage.save_profile(profile)
-    st.rerun()
+    _goto("reveal")
+
+
+def _render_reveal(profile: dict) -> None:
+    """The onboarding payoff moment: show what LoreQ understood about the
+    reader's taste before handing them off to Recommendations, instead of
+    silently dropping them on Home with no visible result from the quiz they
+    just took. Reads raw dna["favorite_books"] via quiz.dna_display_items(),
+    never favorite_books_enriched -- the raw picks always save regardless of
+    whether background enrichment finished in time (see
+    logic/enrichment.py::resolve_favorite_books), so this screen stays
+    correct even when enrichment timed out."""
+    dna = profile.get("reading_dna", {})
+    reader_type = dna.get("reader_type") or "The Curious Reader"
+    st.markdown(
+        '<div class="onb-fade">'
+        '<div class="onb-kicker">Your Reading DNA</div>'
+        f'<div class="onb-title">You\'re {html.escape(reader_type)} ✨</div>'
+        '<div class="onb-subtitle">LoreQ understood your taste. Here\'s what stood out:</div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    for item in quiz.dna_display_items(dna):
+        if item["label"] == "Reader Type":
+            continue  # already the headline above, don't repeat it
+        st.markdown('<div class="onb-reveal-block">', unsafe_allow_html=True)
+        st.markdown(f'<div class="onb-reveal-label">{html.escape(item["label"])}</div>', unsafe_allow_html=True)
+        if item["kind"] == "chips":
+            chips_html = "".join(f'<span class="onb-chip">{html.escape(str(v))}</span> ' for v in item["value"])
+            st.markdown(f'<div class="onb-reveal-chips">{chips_html}</div>', unsafe_allow_html=True)
+        else:
+            st.markdown(f'<div class="onb-reveal-text">{html.escape(str(item["value"]))}</div>', unsafe_allow_html=True)
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    _, mid, _ = st.columns([1, 2, 1])
+    with mid:
+        if st.button("See My Recommendations  →", key="onb_reveal_cta", type="primary", width="stretch"):
+            profile["reveal_pending"] = False
+            storage.save_profile(profile)
+            st.session_state["post_onboarding_redirect"] = "pages/0_Recommendations.py"
+            st.rerun()
+        if st.button("Maybe Later", key="onb_reveal_later", width="stretch"):
+            profile["reveal_pending"] = False
+            storage.save_profile(profile)
+            st.rerun()
 
 
 def run_onboarding() -> None:
     """Entrypoint called by app.py while onboarding hasn't been completed."""
-    _init_state()
+    profile = storage.load_profile()
+    _init_state(profile)
     step = st.session_state["onb_step"]
     _inject_css(step)
 
@@ -469,3 +527,5 @@ def run_onboarding() -> None:
         _render_q4()
     elif step == "loading":
         _render_loading()
+    elif step == "reveal":
+        _render_reveal(profile)

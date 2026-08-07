@@ -23,12 +23,14 @@ DEFAULT_RECS_CACHE = {
 
 DEFAULT_PROFILE = {
     "quiz_complete": False,
+    "reveal_pending": False,  # True between finishing the quiz and dismissing
+    # the onboarding Reading DNA reveal screen -- see logic/onboarding.py's
+    # module docstring. Persisted (not session_state) so a refresh mid-reveal
+    # resumes on the reveal screen instead of restarting onboarding.
     "quiz_answers": {},
     "reading_dna": {
         "primary_genres": [],
-        "preferred_pace": "",
         "emotional_depth": "",
-        "book_length": "",
         "favorite_themes": [],
         "reader_type": "",
     },

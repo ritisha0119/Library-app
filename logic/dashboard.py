@@ -93,6 +93,20 @@ def clear_reading_goal() -> None:
     storage.save_profile(profile)
 
 
+def reset_quiz() -> None:
+    """Clears quiz_complete/reveal_pending so app.py's onboarding_active gate
+    re-triggers onboarding on the next rerun. Shared by app.py's ?reset_quiz=
+    URL handler and Reading Journey's "Retake Quiz" button -- one place that
+    knows both flags have to clear together, so neither call site can flip
+    quiz_complete back to False while leaving a stale reveal_pending=True
+    behind (which would otherwise strand the user back on the reveal screen
+    instead of restarting at "welcome")."""
+    profile = storage.load_profile()
+    profile["quiz_complete"] = False
+    profile["reveal_pending"] = False
+    storage.save_profile(profile)
+
+
 def update_goal_progress(book_id: str, new_page: int, total_pages: int | None = None) -> dict:
     """Updates a book's progress, feeds the correct cumulative value into
     the existing log_pages_read (unchanged) so streak logic keeps working,

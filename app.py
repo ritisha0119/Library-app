@@ -8,18 +8,22 @@ try:
 except Exception:
     pass
 
-from logic import library, onboarding, storage
+from logic import dashboard, library, onboarding, storage
 
 library.migrate_wishlist_once()  # one-time; no-op after the first boot post-upgrade
 
 profile = storage.load_profile()
 
 if st.query_params.get("reset_quiz"):
-    profile["quiz_complete"] = False
-    storage.save_profile(profile)
+    dashboard.reset_quiz()
+    profile = storage.load_profile()
     st.query_params.clear()
 
-onboarding_active = not profile.get("quiz_complete")
+# reveal_pending: True from the moment the quiz is answered until the
+# onboarding Reading DNA reveal screen's own CTA is clicked -- keeps the
+# user inside the onboarding shell for that one extra screen even though
+# quiz_complete already flipped True. See logic/onboarding.py's docstring.
+onboarding_active = not profile.get("quiz_complete") or profile.get("reveal_pending", False)
 
 st.set_page_config(
     page_title="LoreQ AI",

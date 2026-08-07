@@ -527,7 +527,9 @@ if st.session_state.get("scan_results"):
                             ):
                                 _, created = library.add_book(m, status="want_to_read")
                                 added_ids.add(m["google_id"])
-                                if not created:
+                                if created:
+                                    st.toast(f"Added \"{m['title']}\" to your library!")
+                                else:
                                     st.toast(f"'{m['title']}' already in library")
                     with btn_cols[1]:
                         with st.popover("Details", width="stretch"):
@@ -563,6 +565,14 @@ if st.session_state.get("scan_results"):
                                         if st.button("Use this", key=f"scan_use_{i}_{alt_m['google_id']}", width="stretch"):
                                             st.session_state[pick_key] = alt_idx
                                             st.rerun()
+
+    if added_ids:
+        st.divider()
+        cols = st.columns([1, 1, 1])
+        with cols[1]:
+            with st.container(key="scan_lib_btn"):
+                if st.button("📚 View in Library", key="scan_view_library", width="stretch"):
+                    st.switch_page("pages/1_Home.py")
 
 elif not uploaded:
     st.markdown(

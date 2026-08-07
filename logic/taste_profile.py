@@ -15,12 +15,6 @@ RECENT_COUNT = 5
 LIKED_RATING_THRESHOLD = 4
 DISLIKED_RATING_THRESHOLD = 2
 
-_LENGTH_TO_READING_LEVEL = {
-    "Short": "Quick, easy read",
-    "Medium": "Moderate",
-    "Long": "Immersive, advanced read",
-}
-
 
 def _rated_books(books, predicate):
     return [b for b in books if b.get("rating") is not None and predicate(b["rating"])]
@@ -81,8 +75,6 @@ def build_user_profile() -> dict:
 
     favorite_authors = _top_authors(liked_books)
     themes = dna.get("favorite_themes", [])
-    reading_level = _LENGTH_TO_READING_LEVEL.get(dna.get("book_length", ""), "")
-    pacing = dna.get("preferred_pace", "")
 
     disliked_genre_list = list(dict.fromkeys(list(_count_values(disliked_books, "genre").keys()) + dislikes.disliked_genres()))
     disliked_author_list = list(dict.fromkeys(_top_authors(disliked_books) + dislikes.disliked_authors()))
@@ -94,8 +86,6 @@ def build_user_profile() -> dict:
         "genres": genres,
         "moods": moods,
         "favoriteAuthors": favorite_authors,
-        "readingLevel": reading_level,
-        "pacing": pacing,
         "themes": themes,
         "favorite_books": favorite_books,
         "favorite_books_enriched": favorite_books_enriched,

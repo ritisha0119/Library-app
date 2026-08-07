@@ -97,12 +97,9 @@ def build_reading_dna(answers: dict) -> dict:
     return {
         # Existing shape logic/taste_profile.py and logic/recommendation_engine.py
         # already depend on -- kept so the recommendation pipeline needs no
-        # second migration. preferred_pace/book_length have no equivalent
-        # question in this quiz anymore, so they're left empty.
+        # second migration.
         "primary_genres": genres,
-        "preferred_pace": "",
         "emotional_depth": _MOOD_TO_DEPTH.get(mood, "Medium"),
-        "book_length": "",
         "favorite_themes": elements,
         "reader_type": _READER_TYPES.get(top_genre, _DEFAULT_READER_TYPE),
         # New signal this quiz collects that the old one didn't.
@@ -110,3 +107,32 @@ def build_reading_dna(answers: dict) -> dict:
         "reading_mood": mood,
         "favorite_books": books,
     }
+
+
+def dna_display_items(dna: dict) -> list:
+    """Ordered (label, value, kind) items for any page that shows a reader's
+    Reading DNA -- single source of truth for which fields matter and what
+    order they appear in, shared by logic/onboarding.py's reveal screen and
+    pages/5_Dashboard.py's Reading DNA card so the two never drift apart.
+
+    Uses dna["favorite_books"] (the user's raw Q4 picks, always saved) --
+    never dna["favorite_books_enriched"], which can be empty if background
+    enrichment timed out (see logic/enrichment.py::resolve_favorite_books).
+    Fields are simply omitted when empty (e.g. Q4 was skipped), never shown
+    as a blank/empty row."""
+    items = []
+    if dna.get("reader_type"):
+        items.append({"label": "Reader Type", "value": dna["reader_type"], "kind": "text"})
+    if dna.get("primary_genres"):
+        items.append({"label": "Favorite Genres", "value": dna["primary_genres"], "kind": "chips"})
+    if dna.get("favorite_themes"):
+        items.append({"label": "What You Love", "value": dna["favorite_themes"], "kind": "chips"})
+    if dna.get("reading_mood"):
+        items.append({"label": "Reading Mood", "value": dna["reading_mood"], "kind": "text"})
+    if dna.get("favorite_books"):
+        items.append({
+            "label": "Favorite Books",
+            "value": [b.get("title", "") for b in dna["favorite_books"] if b.get("title")],
+            "kind": "chips",
+        })
+    return items

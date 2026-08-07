@@ -17,7 +17,7 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import book_search, cover_cache, dislikes, library, recommendation_engine
+from logic import book_search, chatbot, cover_cache, dislikes, library, recommendation_engine
 
 _CSS = """
 <style>
@@ -180,18 +180,24 @@ def popup_meta_items(rec: dict) -> list:
     return items
 
 
-def action_controls(rec: dict, key_prefix: str, more_like_this=None, hidden_ids_key: str = "reco_hidden_ids") -> None:
+def action_controls(
+    rec: dict, key_prefix: str, more_like_this=None, hidden_ids_key: str = "reco_hidden_ids",
+    add_label: str = "📚 Add to Library",
+) -> None:
     """Add to Library / Share / More row, used on Recommendations' hero card
     and inside open_book_popup. `more_like_this`, when passed, wires up the
     "More Like This" action -- only the Recommendations page has a session
-    batch to expand, so it's the only caller that passes one."""
+    batch to expand, so it's the only caller that passes one. `add_label`
+    lets a caller relabel the add action (e.g. Recommendations uses "Add to
+    Wishlist" since library.add_book's default status="want_to_read" already
+    *is* the wishlist -- same call, clearer copy for that context)."""
     already_owned = library.is_in_library(rec["title"], rec["author"])
 
     cols = st.columns(3)
     with cols[0]:
         if already_owned:
             st.button("✓ In Library", key=f"{key_prefix}_add", disabled=True, width="stretch")
-        elif st.button("📚 Add to Library", key=f"{key_prefix}_add", width="stretch"):
+        elif st.button(add_label, key=f"{key_prefix}_add", width="stretch"):
             library.add_book(rec, status="want_to_read")
             st.toast(f"Added \"{rec['title']}\" to your library!")
             st.rerun()
@@ -205,6 +211,9 @@ def action_controls(rec: dict, key_prefix: str, more_like_this=None, hidden_ids_
                 st.caption("No shareable link available for this book.")
     with cols[2]:
         with st.popover("⋯", help="More", use_container_width=False):
+            if st.button("💬 Ask about this book", key=f"{key_prefix}_ask"):
+                st.session_state["companion_context"] = {"current_book": chatbot.build_companion_context(rec)}
+                st.switch_page("pages/4_Companion.py")
             if more_like_this and st.button("More Like This", key=f"{key_prefix}_more"):
                 more_like_this(rec)
                 st.rerun()
@@ -217,7 +226,7 @@ def action_controls(rec: dict, key_prefix: str, more_like_this=None, hidden_ids_
                 st.rerun()
 
 
-def open_book_popup(rec: dict, profile: dict, more_like_this=None) -> None:
+def open_book_popup(rec: dict, profile: dict, more_like_this=None, add_label: str = "📚 Add to Library") -> None:
     @st.dialog(rec.get("title", "Book Details"))
     def _dialog():
         meta_html = "".join(f'<span class="reco-popup-meta-item">{item}</span>' for item in popup_meta_items(rec))
@@ -249,7 +258,7 @@ def open_book_popup(rec: dict, profile: dict, more_like_this=None) -> None:
             unsafe_allow_html=True,
         )
 
-        action_controls(rec, key_prefix=f"popup_{rec['google_id']}", more_like_this=more_like_this)
+        action_controls(rec, key_prefix=f"popup_{rec['google_id']}", more_like_this=more_like_this, add_label=add_label)
 
     _dialog()
 
