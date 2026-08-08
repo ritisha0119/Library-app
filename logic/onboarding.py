@@ -21,7 +21,7 @@ import time
 
 import streamlit as st
 
-from logic import book_search, enrichment, quiz, storage
+from logic import book_search, enrichment, library, quiz, storage
 
 _STEP_ORDER = ["welcome", "q1", "q2", "q3", "q4", "loading", "reveal"]
 
@@ -441,6 +441,26 @@ def _render_loading() -> None:
         "books": st.session_state["onb_books"],
     }
     dna = quiz.build_reading_dna(answers)
+
+    # Q4's picks are books the reader says they've already loved -- add them
+    # straight to the library as "read", not the want_to_read/wishlist
+    # default every other add-to-library entry point uses (Scanner, search,
+    # Recommendations), since those are books just found, not necessarily
+    # read yet. library.add_book's own dedup (source_id/title+author match)
+    # makes this safe to call unconditionally, including on a skipped Q4
+    # (empty list, loop does nothing).
+    for fb in answers["books"]:
+        library.add_book(
+            {
+                "title": fb.get("title", ""),
+                "author": fb.get("author", ""),
+                "genre": fb.get("categories") or [],
+                "cover_url": fb.get("cover_url", ""),
+                "description": fb.get("description", ""),
+                "google_id": fb.get("google_id", ""),
+            },
+            status="read",
+        )
 
     # Resolve each favorite pick to real genre/theme/mood/trope metadata --
     # the strongest personalization signal the recommendation engine uses

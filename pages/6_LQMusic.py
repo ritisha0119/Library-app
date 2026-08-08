@@ -41,7 +41,8 @@ GLASS_BORDER = "rgba(255,255,255,0.06)"
 # ---------------------------------------------------------------------------
 
 _ICONS = {
-    "rose": '<circle cx="50" cy="42" r="16"/><circle cx="38" cy="50" r="13"/><circle cx="62" cy="50" r="13"/><line x1="50" y1="58" x2="50" y2="85"/>',
+    "lightbulb": '<circle cx="50" cy="40" r="22"/><line x1="42" y1="68" x2="58" y2="68"/><line x1="44" y1="78" x2="56" y2="78"/><line x1="50" y1="10" x2="50" y2="18"/>',
+    "quill": '<path d="M20 85 L65 40"/><path d="M65 40 C 70 20, 85 15, 90 15 C 85 30, 75 45, 65 40 Z"/><line x1="20" y1="85" x2="30" y2="88"/>',
     "castle": '<path d="M20 85 L20 45 L30 45 L30 35 L38 35 L38 45 L62 45 L62 35 L70 35 L70 45 L80 45 L80 85 Z"/><line x1="50" y1="45" x2="50" y2="60"/>',
     "coffee": '<path d="M28 40 L68 40 L64 78 Q48 88 32 78 Z"/><path d="M68 46 Q84 46 84 60 Q84 72 68 70"/><path d="M40 30 Q40 22 46 20" opacity="0.6"/><path d="M54 30 Q54 22 60 20" opacity="0.6"/>',
     "candle": '<rect x="42" y="42" width="16" height="45" rx="3"/><path d="M50 20 Q56 30 50 38 Q44 30 50 20 Z"/>',
@@ -118,16 +119,16 @@ _GRADIENTS = [
 # ---------------------------------------------------------------------------
 
 READING_MOODS = [
-    {"icon": "rose", "emoji": "🌑", "label": "Dark Romance", "subtitle": "Obsessive love, morally grey",
-     "query": "dark romance moody playlist", "c1": "#3B0F1F", "c2": "#7A1E4A"},
+    {"icon": "lightbulb", "emoji": "💡", "label": "Self-Help", "subtitle": "Growth & motivation",
+     "query": "self help motivational focus playlist", "c1": "#0F3B2E", "c2": "#10B981"},
     {"icon": "sparkle", "emoji": "💕", "label": "Rom-Com", "subtitle": "Butterflies & banter",
      "query": "romantic comedy upbeat playlist", "c1": "#E0409A", "c2": "#F7A8C4"},
     {"icon": "castle", "emoji": "🏰", "label": "Fantasy Worlds", "subtitle": "Epic quests & magic",
      "query": "epic fantasy orchestral playlist", "c1": "#1E1B4B", "c2": "#6D28D9"},
     {"icon": "typewriter", "emoji": "🕵", "label": "Mystery & Thriller", "subtitle": "Clues in the dark",
      "query": "mystery thriller suspense playlist", "c1": "#1A1A2E", "c2": "#4A5568"},
-    {"icon": "candle", "emoji": "🎓", "label": "Dark Academia", "subtitle": "Candlelight & old libraries",
-     "query": "dark academia classical study playlist", "c1": "#2B1B0E", "c2": "#8B6F3D"},
+    {"icon": "quill", "emoji": "📖", "label": "Literature", "subtitle": "Classic prose & wit",
+     "query": "classic literature literary fiction playlist", "c1": "#1B1B3A", "c2": "#C9A227"},
     {"icon": "coffee", "emoji": "☕", "label": "Cozy Reads", "subtitle": "Rain, blankets & tea",
      "query": "cozy reading acoustic playlist", "c1": "#4A2E1A", "c2": "#C08552"},
     {"icon": "moon", "emoji": "🌧", "label": "Emotional Reads", "subtitle": "Slow, tender, aching",

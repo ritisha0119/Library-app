@@ -86,7 +86,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-if st.button("← Back to Reading Journey", key="rj_back"):
+if st.button("← Back to Reading Journal", key="rj_back"):
     st.switch_page("pages/5_Dashboard.py")
 
 profile = storage.load_profile()

@@ -41,7 +41,7 @@ else:
         st.Page("pages/2_Wishlist.py", title="Wishlist", icon="💜"),
         st.Page("pages/3_Scanner.py", title="Scanner", icon="📸"),
         st.Page("pages/4_Companion.py", title="Companion", icon="💬"),
-        st.Page("pages/5_Dashboard.py", title="Reading Journey", icon="📊"),
+        st.Page("pages/5_Dashboard.py", title="Reading Journal", icon="📔"),
         st.Page("pages/6_LQMusic.py", title="LQMusic", icon="🎧"),
         st.Page("pages/7_Reading_Journal.py", title="Reading Journal", icon="📔", visibility="hidden"),
     ]).run()

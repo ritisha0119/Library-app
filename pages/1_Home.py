@@ -507,7 +507,7 @@ def _render_continue_reading() -> None:
                 with st.container(key=f"cr_card_{book['id']}"):
                     st.markdown(_continue_reading_card_html(book, book_target), unsafe_allow_html=True)
                     with st.container(key=f"cr_arrow_wrap_{book['id']}"):
-                        if st.button("→", key=f"cr_open_{book['id']}", help="Open Reading Journey"):
+                        if st.button("→", key=f"cr_open_{book['id']}", help="Open Reading Journal"):
                             if goal_book_id != book["id"]:
                                 dashboard.set_reading_goal(book["id"])
                             st.switch_page("pages/5_Dashboard.py")

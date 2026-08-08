@@ -17,7 +17,7 @@ import streamlit as st
 
 from logic import chatbot, cover_cache, dashboard, journal, quiz, storage
 
-st.set_page_config(page_title="Reading Journey - LoreQ AI", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Reading Journal - LoreQ AI", page_icon="📔", layout="wide")
 
 BG = "#08080A"
 CARD = "#111114"
@@ -237,7 +237,7 @@ def _render_hero(profile: dict) -> None:
         f'<div class="ry-hero ry-fade">'
         f'<div class="ry-hero-art">{_HERO_ART}</div>'
         f'<div class="ry-hero-left">'
-        f'<div class="ry-hero-kicker">✨ Your Reading Journey</div>'
+        f'<div class="ry-hero-kicker">✨ Your Reading Journal</div>'
         f'<div class="ry-hero-sub">Small pages every day, create big stories.</div>'
         f'<div class="ry-hero-quote">"{html_lib.escape(quote)}"</div>'
         f'<div class="ry-hero-quote-author">— {html_lib.escape(author)}</div>'
