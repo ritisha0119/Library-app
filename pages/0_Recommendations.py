@@ -2,7 +2,7 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import book_api, cover_cache, recommendation_engine, taste_profile, ui_components
+from logic import cover_cache, recommendation_engine, taste_profile, ui_components
 
 st.set_page_config(page_title="Recommendations - LoreQ AI", page_icon="✨", layout="wide")
 
@@ -182,38 +182,6 @@ def _track_seen(books: list) -> None:
             seen_titles.append(f"{b.get('title', '')} by {b.get('author', '')}")
 
 
-def _more_like_this(rec: dict) -> None:
-    genre = (rec.get("genre") or [None])[0]
-    if not genre:
-        st.toast("No genre to base similar picks on.")
-        return
-    hidden = st.session_state.setdefault("reco_hidden_ids", set())
-    seen_ids = st.session_state.get("reco_seen_ids", set())
-    shown_ids = {r["google_id"] for r in st.session_state.get("recs_batch", [])}
-    candidates = book_api.search_books(f"subject:{genre}", max_results=8)
-    added = []
-    for raw in candidates:
-        if raw["google_id"] in shown_ids or raw["google_id"] in hidden or raw["google_id"] in seen_ids:
-            continue
-        # Re-grounds this live Google Books candidate in real genre/moods/
-        # themes data before it can reach a filter check -- raw Google
-        # `categories` text was the confirmed source of filter leakage
-        # (e.g. "Sapiens" surfacing under a Fantasy filter).
-        c = recommendation_engine.normalize_external_candidate(raw)
-        c["reason"] = f"Because you liked '{rec['title']}'"
-        c["mood"] = rec.get("mood", "")
-        c["section"] = "recommended"
-        profile = st.session_state.get("recs_profile", {})
-        c["ai_match"] = recommendation_engine.compute_ai_match(c, profile)
-        st.session_state["recs_batch"].insert(0, c)
-        shown_ids.add(c["google_id"])
-        added.append(c)
-        if len(added) >= 3:
-            break
-    _track_seen(added)
-    st.toast(f"Added {len(added)} more books like this." if added else "Couldn't find more like this right now.")
-
-
 def _render_hero(rec: dict, profile: dict) -> None:
     title = html_lib.escape(rec.get("title", "Untitled"))
     cover = html_lib.escape(cover_cache.get_cover_data_uri(rec))
@@ -240,7 +208,7 @@ def _render_hero(rec: dict, profile: dict) -> None:
         "</div>"
     )
     st.markdown(hero_html, unsafe_allow_html=True)
-    ui_components.action_controls(rec, key_prefix=f"hero_{rec['google_id']}", more_like_this=_more_like_this)
+    ui_components.action_controls(rec, key_prefix=f"hero_{rec['google_id']}")
 
 
 def _render_grid(recs: list, profile: dict) -> None:
@@ -252,7 +220,7 @@ def _render_grid(recs: list, profile: dict) -> None:
                 badge = f"{rec.get('ai_match', 0)}% Match"
                 st.markdown(ui_components.book_card_html(rec, badge=badge), unsafe_allow_html=True)
                 if st.button("View", key=f"grid_view_{rec['google_id']}", width="stretch"):
-                    ui_components.open_book_popup(rec, profile, more_like_this=_more_like_this)
+                    ui_components.open_book_popup(rec, profile)
 
 
 st.markdown('<div class="reco-header-title">✨ Recommendations</div>', unsafe_allow_html=True)

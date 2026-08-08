@@ -665,7 +665,6 @@ def _render_recently_explored() -> None:
     cols = st.columns(3)
     for i, entry in enumerate(saved[:9]):
         with cols[i % 3]:
-            star = "⭐" if entry.get("favorite") else "☆"
             emoji, label = _split_label(entry["label"])
             st.markdown(
                 f'<div class="lq-glass lq-fade" style="animation-delay:{i * 40}ms">'
@@ -674,12 +673,9 @@ def _render_recently_explored() -> None:
                 f'<div style="color:{TEXT_SOFT};font-size:0.76rem;margin-bottom:8px;">{html_lib.escape(entry["book_title"])}</div>'
                 f'</div>', unsafe_allow_html=True,
             )
-            bcols = st.columns(3)
+            bcols = st.columns(2)
             bcols[0].link_button("🎧", entry["spotify_url"], width="stretch", key=f"re_sp_{entry['id']}")
             bcols[1].link_button("▶", entry["youtube_url"], width="stretch", key=f"re_yt_{entry['id']}")
-            if bcols[2].button(star, key=f"re_fav_{entry['id']}", width="stretch"):
-                saved_moods.toggle_favorite(entry["id"])
-                st.rerun()
 
 
 # ---------------------------------------------------------------------------

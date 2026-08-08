@@ -181,14 +181,12 @@ def popup_meta_items(rec: dict) -> list:
 
 
 def action_controls(
-    rec: dict, key_prefix: str, more_like_this=None, hidden_ids_key: str = "reco_hidden_ids",
-    add_label: str = "📚 Add to Library",
+    rec: dict, key_prefix: str, hidden_ids_key: str = "reco_hidden_ids",
+    add_label: str = "💜 Add to Wishlist",
 ) -> None:
-    """Add to Library / Share / More row, used on Recommendations' hero card
-    and inside open_book_popup. `more_like_this`, when passed, wires up the
-    "More Like This" action -- only the Recommendations page has a session
-    batch to expand, so it's the only caller that passes one. `add_label`
-    lets a caller relabel the add action for context."""
+    """Add to Wishlist / Share / More row, used on Recommendations' hero card
+    and inside open_book_popup. `add_label` lets a caller relabel the add
+    action for context."""
     already_owned = library.is_in_library(rec["title"], rec["author"])
 
     cols = st.columns(3)
@@ -196,8 +194,8 @@ def action_controls(
         if already_owned:
             st.button("✓ In Library", key=f"{key_prefix}_add", disabled=True, width="stretch")
         elif st.button(add_label, key=f"{key_prefix}_add", width="stretch"):
-            library.add_book(rec, status="read")
-            st.toast(f"Added \"{rec['title']}\" to your library!")
+            library.add_book(rec, status="want_to_read")
+            st.toast(f"Added \"{rec['title']}\" to your wishlist!")
             st.rerun()
     with cols[1]:
         with st.popover("🔗", help="Share", use_container_width=False):
@@ -212,11 +210,11 @@ def action_controls(
             if st.button("💬 Ask about this book", key=f"{key_prefix}_ask"):
                 st.session_state["companion_context"] = {"current_book": chatbot.build_companion_context(rec)}
                 st.switch_page("pages/4_Companion.py")
-            if more_like_this and st.button("More Like This", key=f"{key_prefix}_more"):
-                more_like_this(rec)
-                st.rerun()
-            if st.button("Hide Recommendation", key=f"{key_prefix}_hide"):
-                st.session_state.setdefault(hidden_ids_key, set()).add(rec["google_id"])
+            if already_owned:
+                st.button("✓ In Library", key=f"{key_prefix}_add2", disabled=True)
+            elif st.button("📚 Add to Library", key=f"{key_prefix}_add2"):
+                library.add_book(rec, status="read")
+                st.toast(f"Added \"{rec['title']}\" to your library!")
                 st.rerun()
             if st.button("Not Interested", key=f"{key_prefix}_ni"):
                 dislikes.add_dislike(rec)
@@ -224,7 +222,7 @@ def action_controls(
                 st.rerun()
 
 
-def open_book_popup(rec: dict, profile: dict, more_like_this=None, add_label: str = "📚 Add to Library") -> None:
+def open_book_popup(rec: dict, profile: dict, add_label: str = "💜 Add to Wishlist") -> None:
     @st.dialog(rec.get("title", "Book Details"))
     def _dialog():
         meta_html = "".join(f'<span class="reco-popup-meta-item">{item}</span>' for item in popup_meta_items(rec))
@@ -256,7 +254,7 @@ def open_book_popup(rec: dict, profile: dict, more_like_this=None, add_label: st
             unsafe_allow_html=True,
         )
 
-        action_controls(rec, key_prefix=f"popup_{rec['google_id']}", more_like_this=more_like_this, add_label=add_label)
+        action_controls(rec, key_prefix=f"popup_{rec['google_id']}", add_label=add_label)
 
     _dialog()
 
@@ -299,7 +297,7 @@ def _search_result_subtitle(r: dict) -> str:
     return " · ".join(parts)
 
 
-def _render_minimal_result_card(r: dict, key_prefix: str, profile: dict | None, more_like_this=None) -> None:
+def _render_minimal_result_card(r: dict, key_prefix: str, profile: dict | None) -> None:
     """Recommendations' original search-result card: cover + truncated title
     + a "View" button that opens the full popup. Pixel-identical to the
     pre-extraction behavior."""
@@ -311,7 +309,7 @@ def _render_minimal_result_card(r: dict, key_prefix: str, profile: dict | None, 
     )
     st.caption(r["title"][:32])
     if st.button("View", key=f"{key_prefix}_search_view_{r['google_id']}", width="stretch"):
-        open_book_popup(r, profile or {}, more_like_this=more_like_this)
+        open_book_popup(r, profile or {})
 
 
 def _render_inline_add_card(r: dict, key_prefix: str) -> None:
@@ -328,7 +326,7 @@ def _render_inline_add_card(r: dict, key_prefix: str) -> None:
         st.rerun()
 
 
-def render_search_bar(key_prefix: str, mode: str = "popup", profile: dict | None = None, more_like_this=None) -> None:
+def render_search_bar(key_prefix: str, mode: str = "popup", profile: dict | None = None) -> None:
     """The one search implementation, reused by Recommendations and Home.
 
     mode="popup": Recommendations' existing minimal card (cover + truncated
@@ -361,7 +359,7 @@ def render_search_bar(key_prefix: str, mode: str = "popup", profile: dict | None
     for i, r in enumerate(results[:6]):
         with cols[i % 6]:
             if mode == "popup":
-                _render_minimal_result_card(r, key_prefix, profile, more_like_this=more_like_this)
+                _render_minimal_result_card(r, key_prefix, profile)
             else:
                 _render_inline_add_card(r, key_prefix)
     st.divider()
