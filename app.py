@@ -8,7 +8,7 @@ try:
 except Exception:
     pass
 
-from logic import dashboard, library, onboarding, storage
+from logic import dashboard, library, onboarding, storage, theme
 
 library.migrate_wishlist_once()  # one-time; no-op after the first boot post-upgrade
 
@@ -35,6 +35,9 @@ st.set_page_config(
 if onboarding_active:
     st.navigation([st.Page(onboarding.run_onboarding, title="Onboarding")], position="hidden").run()
 else:
+    st.markdown(theme.sidebar_css(), unsafe_allow_html=True)
+    theme.sidebar_logo()
+    theme.render_sidebar_extras()
     st.navigation([
         st.Page("pages/1_Home.py", title="Home", icon="🏠", default=True),
         st.Page("pages/0_Recommendations.py", title="Recommendations", icon="✨"),
@@ -44,4 +47,5 @@ else:
         st.Page("pages/5_Dashboard.py", title="Reading Journal", icon="📔"),
         st.Page("pages/6_LQMusic.py", title="LQMusic", icon="🎧"),
         st.Page("pages/7_Reading_Journal.py", title="Reading Journal", icon="📔", visibility="hidden"),
+        st.Page("pages/8_Settings.py", title="Settings", icon="⚙️"),
     ]).run()

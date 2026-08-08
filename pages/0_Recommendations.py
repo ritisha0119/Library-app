@@ -2,161 +2,175 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import cover_cache, recommendation_engine, taste_profile, ui_components
+from logic import cover_cache, recommendation_engine, taste_profile, theme, ui_components
 
 st.set_page_config(page_title="Recommendations - LoreQ AI", page_icon="✨", layout="wide")
 
 GRID_TARGET_COUNT = 18
 GRID_COLUMNS = 4
 
-PAGE_CSS = """
+_palette = theme.get_palette()
+BG = _palette["BG"]
+TEXT = _palette["TEXT"]
+TEXT_SOFT = _palette["TEXT_SOFT"]
+CARD = _palette["CARD"]
+CARD2 = _palette["CARD2"]
+BORDER = _palette["BORDER"]
+ACCENT = _palette["ACCENT"]
+ACCENT2 = _palette["ACCENT2"]
+CAPSULE_STOP = _palette["CAPSULE_STOP"]
+ACCENT_GLOW_25 = theme.accent_rgba(0.25, _palette)
+
+PAGE_CSS = f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
-.reco-header-title {
+.stApp {{ background: {BG} !important; }}
+[data-testid="stHeader"] {{ background: transparent !important; }}
+.reco-header-title {{
     font-family: 'Inter', sans-serif;
-    color: #FFFFFF;
+    color: {TEXT};
     font-size: 2rem;
     font-weight: 700;
     margin-bottom: 2px;
-}
-.reco-header-sub {
+}}
+.reco-header-sub {{
     font-family: 'Inter', sans-serif;
-    color: #A0A4AE;
+    color: {TEXT_SOFT};
     font-size: 0.95rem;
     margin-bottom: 10px;
-}
-.reco-section-title {
+}}
+.reco-section-title {{
     font-family: 'Inter', sans-serif;
-    color: #FFFFFF;
+    color: {TEXT};
     font-size: 1.3rem;
     font-weight: 700;
     margin: 18px 0 8px 0;
-}
+}}
 
 /* Hero */
-.reco-hero {
+.reco-hero {{
     font-family: 'Inter', sans-serif;
     display: flex;
     gap: 24px;
     align-items: flex-start;
-    background: linear-gradient(135deg, #1B1730 0%, #171923 65%);
-    border: 1px solid #2A2740;
+    background: linear-gradient(135deg, {CAPSULE_STOP} 0%, {CARD} 65%);
+    border: 1px solid {BORDER};
     border-radius: 18px;
     padding: 22px;
     margin-bottom: 10px;
     flex-wrap: wrap;
-}
-.reco-hero-left { flex: 1 1 220px; min-width: 200px; }
-.reco-hero-kicker {
-    color: #C9B8FF;
+}}
+.reco-hero-left {{ flex: 1 1 220px; min-width: 200px; }}
+.reco-hero-kicker {{
+    color: {ACCENT2};
     font-size: 0.8rem;
     font-weight: 600;
     letter-spacing: 0.03em;
     text-transform: uppercase;
     margin-bottom: 4px;
-}
-.reco-hero-title {
-    color: #FFFFFF;
+}}
+.reco-hero-title {{
+    color: {TEXT};
     font-size: 1.6rem;
     font-weight: 700;
     line-height: 1.2;
     margin-bottom: 10px;
-}
-.reco-hero-blurb {
-    color: #C9CCD3;
+}}
+.reco-hero-blurb {{
+    color: {TEXT_SOFT};
     font-size: 0.88rem;
     line-height: 1.5;
-}
-.reco-hero-center { flex: 0 0 auto; }
-.reco-hero-cover {
+}}
+.reco-hero-center {{ flex: 0 0 auto; }}
+.reco-hero-cover {{
     width: 150px;
     height: 220px;
     border-radius: 12px;
     object-fit: cover;
-    background: #23262F;
-    box-shadow: 0 10px 30px rgba(139, 92, 246, 0.25);
+    background: {CARD2};
+    box-shadow: 0 10px 30px {ACCENT_GLOW_25};
     animation: reco-fade-in 400ms ease;
-}
-@keyframes reco-fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-}
-.reco-hero-right {
+}}
+@keyframes reco-fade-in {{
+    from {{ opacity: 0; }}
+    to {{ opacity: 1; }}
+}}
+.reco-hero-right {{
     flex: 1 1 200px;
     min-width: 180px;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
-}
-.reco-hero-why-title {
-    color: #FFFFFF;
+}}
+.reco-hero-why-title {{
+    color: {TEXT};
     font-weight: 700;
     font-size: 0.85rem;
     margin-bottom: 2px;
-}
-.reco-why-item {
-    color: #C9CCD3;
+}}
+.reco-why-item {{
+    color: {TEXT_SOFT};
     font-size: 0.82rem;
     line-height: 1.5;
-}
-.reco-why-item::marker { color: #8B5CF6; }
-.reco-ring {
+}}
+.reco-why-item::marker {{ color: {ACCENT}; }}
+.reco-ring {{
     --pct: 0;
     width: 78px;
     height: 78px;
     border-radius: 50%;
-    background: conic-gradient(#8B5CF6 calc(var(--pct) * 1%), #2A2740 0);
+    background: conic-gradient({ACCENT} calc(var(--pct) * 1%), {BORDER} 0);
     display: flex;
     align-items: center;
     justify-content: center;
     margin-top: 6px;
-}
-.reco-ring-inner {
+}}
+.reco-ring-inner {{
     width: 60px;
     height: 60px;
     border-radius: 50%;
-    background: #171923;
+    background: {CARD};
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #FFFFFF;
+    color: {TEXT};
     font-weight: 700;
     font-size: 0.88rem;
-}
-.reco-ring-label {
-    color: #A0A4AE;
+}}
+.reco-ring-label {{
+    color: {TEXT_SOFT};
     font-size: 0.72rem;
     text-transform: uppercase;
     letter-spacing: 0.03em;
-}
+}}
 
 /* Buttons */
-div[data-testid="stButton"] > button {
-    background-color: #8B5CF6;
-    color: #FFFFFF;
+div[data-testid="stButton"] > button {{
+    background-color: {ACCENT};
+    color: {TEXT};
     border-radius: 8px;
     border: none;
     font-family: 'Inter', sans-serif;
     font-weight: 600;
     font-size: 0.8rem;
     transition: background-color 150ms ease, transform 150ms ease;
-}
-div[data-testid="stButton"] > button:hover {
-    background-color: #A78BFA;
-    color: #FFFFFF;
+}}
+div[data-testid="stButton"] > button:hover {{
+    background-color: {ACCENT2};
+    color: {TEXT};
     transform: translateY(-1px);
-}
-div[data-testid="stButton"] > button:disabled {
-    background-color: #3A3D4A;
-    color: #A0A4AE;
-}
+}}
+div[data-testid="stButton"] > button:disabled {{
+    background-color: {CARD2};
+    color: {TEXT_SOFT};
+}}
 
 /* Dropdown open transition */
-div[data-baseweb="popover"] {
+div[data-baseweb="popover"] {{
     transition: opacity 150ms ease;
-}
+}}
 </style>
 """
 st.markdown(PAGE_CSS, unsafe_allow_html=True)

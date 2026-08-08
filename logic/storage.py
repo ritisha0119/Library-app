@@ -13,6 +13,12 @@ SAVED_MOODS_FILE = DATA_DIR / "saved_moods.json"
 RECS_CACHE_FILE = DATA_DIR / "recommendations_cache.json"
 DISLIKES_FILE = DATA_DIR / "disliked_books.json"
 JOURNAL_FILE = DATA_DIR / "journal.json"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+
+DEFAULT_SETTINGS = {
+    "theme_mode": "dark",
+    "accent": "purple",
+}
 
 DEFAULT_RECS_CACHE = {
     "fingerprint": None,
@@ -129,3 +135,14 @@ def load_journal_entries():
 
 def save_journal_entries(entries) -> None:
     _save(JOURNAL_FILE, entries)
+
+
+def load_settings():
+    settings = _load(SETTINGS_FILE, DEFAULT_SETTINGS)
+    for key, value in DEFAULT_SETTINGS.items():
+        settings.setdefault(key, value)
+    return settings
+
+
+def save_settings(settings) -> None:
+    _save(SETTINGS_FILE, settings)

@@ -12,18 +12,22 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import cover_cache, dashboard, journal, storage
+from logic import cover_cache, dashboard, journal, storage, theme
 
 st.set_page_config(page_title="Reading Journal - LoreQ AI", page_icon="📔", layout="wide")
 
-BG = "#08080A"
-CARD = "#111114"
-BORDER = "#232329"
-ACCENT = "#8B5CF6"
-ACCENT2 = "#A855F7"
-TEXT = "#FFFFFF"
-TEXT_SOFT = "#A1A1AA"
-GLASS_BORDER = "rgba(255,255,255,0.06)"
+_palette = theme.get_palette()
+BG = _palette["BG"]
+CARD = _palette["CARD"]
+BORDER = _palette["BORDER"]
+ACCENT = _palette["ACCENT"]
+ACCENT2 = _palette["ACCENT2"]
+TEXT = _palette["TEXT"]
+TEXT_SOFT = _palette["TEXT_SOFT"]
+GLASS_BORDER = _palette["GLASS_BORDER"]
+SHADOW_45 = theme.shadow_rgba(0.45, _palette)
+ACCENT_GLOW_10 = theme.accent_rgba(0.1, _palette)
+ACCENT_GLOW_25 = theme.accent_rgba(0.25, _palette)
 
 PAGE_CSS = f"""
 <style>
@@ -42,7 +46,7 @@ PAGE_CSS = f"""
 .rj-sub {{ color: {TEXT_SOFT}; font-size: 0.9rem; margin-bottom: 18px; }}
 
 .rj-card {{ background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 20px; padding: 22px;
-    box-shadow: 0 10px 35px rgba(0,0,0,.45); margin-bottom: 18px; }}
+    box-shadow: 0 10px 35px {SHADOW_45}; margin-bottom: 18px; }}
 
 .rj-book-strip {{ display: flex; gap: 16px; align-items: center; }}
 .rj-book-cover {{ width: 56px; height: 84px; border-radius: 8px; object-fit: cover; background: {BORDER}; flex: 0 0 56px; }}
@@ -52,7 +56,7 @@ PAGE_CSS = f"""
 
 .rj-prompt {{ font-family: 'Playfair Display', serif; color: {ACCENT2}; font-size: 1.15rem; font-style: italic; margin-bottom: 12px; }}
 
-.rj-insight {{ background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.25); border-radius: 14px;
+.rj-insight {{ background: {ACCENT_GLOW_10}; border: 1px solid {ACCENT_GLOW_25}; border-radius: 14px;
     padding: 12px 16px; margin-top: 10px; color: {TEXT}; font-size: 0.86rem; line-height: 1.5; }}
 .rj-insight b {{ color: {ACCENT2}; }}
 
@@ -72,7 +76,7 @@ div[data-testid="stButton"] > button {{
     transition: transform 200ms ease-out, box-shadow 200ms ease-out, border-color 200ms ease-out !important;
     background: {CARD} !important; color: {TEXT} !important; border: 1px solid {BORDER} !important;
 }}
-div[data-testid="stButton"] > button:hover {{ border-color: {ACCENT} !important; transform: translateY(-2px); box-shadow: 0 6px 18px rgba(139,92,246,0.25) !important; }}
+div[data-testid="stButton"] > button:hover {{ border-color: {ACCENT} !important; transform: translateY(-2px); box-shadow: 0 6px 18px {ACCENT_GLOW_25} !important; }}
 .st-key-rj_save div[data-testid="stButton"] > button {{
     background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%) !important; border: none !important; color: #fff !important;
 }}
@@ -183,7 +187,7 @@ st.divider()
 # Search + filter + timeline
 # ---------------------------------------------------------------------------
 
-st.markdown('<div class="rj-sub" style="font-weight:700;color:#FFFFFF;font-size:1.05rem;">Your Reflections</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="rj-sub" style="font-weight:700;color:{TEXT};font-size:1.05rem;">Your Reflections</div>', unsafe_allow_html=True)
 
 scope_options = ["All Books", "Current Book Only"] if goal else ["All Books"]
 search_cols = st.columns([3, 1.3])
@@ -229,7 +233,7 @@ else:
 finished_with_capsule = [b for b in books if b.get("status") == "read" and b.get("reading_capsule")]
 if finished_with_capsule:
     st.divider()
-    st.markdown('<div class="rj-sub" style="font-weight:700;color:#FFFFFF;font-size:1.05rem;">Past Reading Capsules</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="rj-sub" style="font-weight:700;color:{TEXT};font-size:1.05rem;">Past Reading Capsules</div>', unsafe_allow_html=True)
     for b in finished_with_capsule:
         capsule = b["reading_capsule"]
         with st.expander(f"📖 {b['title']}"):

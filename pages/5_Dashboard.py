@@ -15,18 +15,30 @@ from datetime import date
 
 import streamlit as st
 
-from logic import chatbot, cover_cache, dashboard, journal, quiz, storage
+from logic import chatbot, cover_cache, dashboard, journal, quiz, storage, theme
 
 st.set_page_config(page_title="Reading Journal - LoreQ AI", page_icon="📔", layout="wide")
 
-BG = "#08080A"
-CARD = "#111114"
-BORDER = "#232329"
-ACCENT = "#8B5CF6"
-ACCENT2 = "#A855F7"
-TEXT = "#FFFFFF"
-TEXT_SOFT = "#A1A1AA"
-GLASS_BORDER = "rgba(255,255,255,0.06)"
+_palette = theme.get_palette()
+BG = _palette["BG"]
+CARD = _palette["CARD"]
+BORDER = _palette["BORDER"]
+ACCENT = _palette["ACCENT"]
+ACCENT2 = _palette["ACCENT2"]
+TEXT = _palette["TEXT"]
+TEXT_SOFT = _palette["TEXT_SOFT"]
+GLASS_BORDER = _palette["GLASS_BORDER"]
+SHADOW_45 = theme.shadow_rgba(0.45, _palette)
+SHADOW_50 = theme.shadow_rgba(0.5, _palette)
+ACCENT_GLOW_14 = theme.accent_rgba(0.14, _palette)
+ACCENT_GLOW_16 = theme.accent_rgba(0.16, _palette)
+ACCENT_GLOW_22 = theme.accent_rgba(0.22, _palette)
+ACCENT_GLOW_25 = theme.accent_rgba(0.25, _palette)
+ACCENT_GLOW_35 = theme.accent_rgba(0.35, _palette)
+HERO_STOP_1 = _palette["HERO_STOP_1"]
+HERO_STOP_2 = _palette["HERO_STOP_2"]
+CAPSULE_STOP = _palette["CAPSULE_STOP"]
+ACCENT_DEEP = _palette["ACCENT_DEEP"]
 
 # ---------------------------------------------------------------------------
 # SVG motif library — same technique as pages/6_LQMusic.py's card_art():
@@ -127,8 +139,8 @@ PAGE_CSS = f"""
 .ry-hero {{
     position: relative; border-radius: 24px; overflow: hidden; min-height: 220px;
     display: flex; align-items: center; padding: 36px 44px; margin-bottom: 22px;
-    border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px rgba(0,0,0,.45);
-    background: radial-gradient(ellipse at 75% 30%, #2B1250 0%, #0E0818 55%, {BG} 100%);
+    border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px {SHADOW_45};
+    background: radial-gradient(ellipse at 75% 30%, {HERO_STOP_1} 0%, {HERO_STOP_2} 55%, {BG} 100%);
 }}
 .ry-hero-art {{ position: absolute; right: -6%; top: 0; width: 46%; height: 100%; opacity: 0.9; pointer-events: none; }}
 .ry-hero-left {{ position: relative; z-index: 2; max-width: 600px; }}
@@ -141,14 +153,14 @@ PAGE_CSS = f"""
 
 /* ---- Generic glass card ---- */
 .ry-card {{ background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 20px; padding: 24px;
-    box-shadow: 0 10px 35px rgba(0,0,0,.45); margin-bottom: 18px; position: relative; overflow: hidden; }}
-.ry-card:hover {{ box-shadow: 0 0 22px rgba(139,92,246,0.22), 0 10px 35px rgba(0,0,0,.45); }}
+    box-shadow: 0 10px 35px {SHADOW_45}; margin-bottom: 18px; position: relative; overflow: hidden; }}
+.ry-card:hover {{ box-shadow: 0 0 22px {ACCENT_GLOW_22}, 0 10px 35px {SHADOW_45}; }}
 
 /* ---- Current Reading Goal ---- */
 .ry-goal-kicker {{ color: {ACCENT2}; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.78rem; margin-bottom: 16px; }}
 .ry-goal-body {{ display: flex; gap: 22px; position: relative; z-index: 2; }}
 .ry-goal-cover {{ width: 130px; height: 195px; border-radius: 12px; object-fit: cover; background: {BORDER};
-    flex: 0 0 130px; box-shadow: 0 10px 24px rgba(0,0,0,.5); }}
+    flex: 0 0 130px; box-shadow: 0 10px 24px {SHADOW_50}; }}
 .ry-goal-info {{ flex: 1; min-width: 0; padding-top: 4px; }}
 .ry-goal-title {{ font-family: 'Playfair Display', serif; color: {TEXT}; font-size: 1.5rem; font-weight: 700; line-height: 1.2; }}
 .ry-goal-author {{ color: {ACCENT2}; font-size: 0.88rem; margin: 4px 0 18px 0; }}
@@ -166,7 +178,7 @@ PAGE_CSS = f"""
 .ry-empty-text {{ color: {TEXT_SOFT}; font-size: 0.95rem; margin: 8px 0 4px 0; }}
 
 /* ---- Celebration + Capsule ---- */
-.ry-celebrate-badge {{ display: inline-block; background: rgba(139,92,246,0.16); color: {ACCENT2}; font-weight: 700;
+.ry-celebrate-badge {{ display: inline-block; background: {ACCENT_GLOW_16}; color: {ACCENT2}; font-weight: 700;
     font-size: 0.75rem; letter-spacing: 0.05em; padding: 5px 14px; border-radius: 999px; margin-bottom: 14px; }}
 .ry-celebrate-title {{ color: {TEXT_SOFT}; font-size: 0.95rem; }}
 .ry-celebrate-book {{ font-family: 'Playfair Display', serif; color: {TEXT}; font-size: 1.7rem; font-weight: 700; margin: 4px 0 18px 0; }}
@@ -175,7 +187,7 @@ PAGE_CSS = f"""
 .ry-celebrate-label {{ color: {TEXT_SOFT}; font-size: 0.78rem; }}
 .ry-celebrate-ask {{ color: {TEXT}; font-size: 1rem; font-weight: 600; text-align: center; margin: 4px 0 14px 0; }}
 
-.ry-capsule {{ background: linear-gradient(160deg, #1B1030 0%, {CARD} 60%); border: 1px solid rgba(139,92,246,0.25); }}
+.ry-capsule {{ background: linear-gradient(160deg, {CAPSULE_STOP} 0%, {CARD} 60%); border: 1px solid {ACCENT_GLOW_25}; }}
 .ry-capsule-kicker {{ color: {ACCENT2}; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.75rem; margin-bottom: 10px; }}
 .ry-capsule-title {{ font-family: 'Playfair Display', serif; color: {TEXT}; font-size: 1.3rem; margin-bottom: 18px; }}
 .ry-capsule-title em {{ color: {ACCENT2}; font-style: normal; }}
@@ -192,7 +204,7 @@ PAGE_CSS = f"""
 .ry-small-sub {{ color: {TEXT_SOFT}; font-size: 0.82rem; line-height: 1.5; }}
 .ry-streak-ring {{ width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     font-size: 1.3rem; background: conic-gradient({ACCENT} 0deg, {ACCENT2} 200deg, {BORDER} 200deg);
-    margin-bottom: 10px; box-shadow: 0 0 16px rgba(139,92,246,0.35); }}
+    margin-bottom: 10px; box-shadow: 0 0 16px {ACCENT_GLOW_35}; }}
 .ry-streak-ring::before {{ content: ""; position: absolute; }}
 .ry-memory-quote {{ font-family: 'Playfair Display', serif; color: {TEXT}; font-size: 1rem; line-height: 1.5; margin: 10px 0 10px 0; font-style: italic; }}
 .ry-milestone-text {{ color: {TEXT}; font-size: 0.95rem; margin: 10px 0 4px 0; }}
@@ -202,7 +214,7 @@ PAGE_CSS = f"""
 .ry-dna-headline {{ font-family: 'Playfair Display', serif; color: {TEXT}; font-size: 1.35rem; font-weight: 700; margin-bottom: 18px; }}
 .ry-dna-block {{ margin-bottom: 14px; }}
 .ry-dna-label {{ color: {TEXT_SOFT}; font-weight: 700; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }}
-.ry-dna-chip {{ display: inline-block; background: rgba(139,92,246,0.14); border: 1px solid rgba(139,92,246,0.35);
+.ry-dna-chip {{ display: inline-block; background: {ACCENT_GLOW_14}; border: 1px solid {ACCENT_GLOW_35};
     color: {ACCENT2}; border-radius: 999px; padding: 4px 12px; font-size: 0.78rem; font-weight: 600; margin: 2px 6px 2px 0; }}
 .ry-dna-text {{ color: {TEXT}; font-size: 0.95rem; font-weight: 600; }}
 
@@ -212,15 +224,15 @@ div[data-testid="stButton"] > button {{
     transition: transform 200ms ease-out, box-shadow 200ms ease-out, border-color 200ms ease-out !important;
     background: {CARD} !important; color: {TEXT} !important; border: 1px solid {BORDER} !important;
 }}
-div[data-testid="stButton"] > button:hover {{ border-color: {ACCENT} !important; transform: translateY(-2px); box-shadow: 0 6px 18px rgba(139,92,246,0.25) !important; }}
+div[data-testid="stButton"] > button:hover {{ border-color: {ACCENT} !important; transform: translateY(-2px); box-shadow: 0 6px 18px {ACCENT_GLOW_25} !important; }}
 
 .st-key-ry_update_progress div[data-testid="stButton"] > button,
 .st-key-ry_choose_first div[data-testid="stButton"] > button,
 .st-key-ry_choose_new div[data-testid="stButton"] > button,
 .st-key-ry_progress_save div[data-testid="stButton"] > button,
 .st-key-ry_retake_quiz div[data-testid="stButton"] > button {{
-    background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%) !important; border: none !important; color: #fff !important;
-    box-shadow: 0 10px 24px rgba(139,92,246,0.35) !important;
+    background: linear-gradient(135deg, {ACCENT} 0%, {ACCENT_DEEP} 100%) !important; border: none !important; color: #fff !important;
+    box-shadow: 0 10px 24px {ACCENT_GLOW_35} !important;
 }}
 
 div[data-testid="stDialog"] {{ animation: ry-pop-in 180ms ease; }}

@@ -10,19 +10,27 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import cover_cache, dashboard, journal, library, storage
+from logic import cover_cache, dashboard, journal, library, storage, theme
 
 st.set_page_config(page_title="Wishlist - LoreQ AI", page_icon="💜", layout="wide")
 
-BG = "#08080A"
-CARD = "#111114"
-CARD2 = "#17171C"
-BORDER = "#232329"
-ACCENT = "#8B5CF6"
-ACCENT2 = "#A855F7"
-TEXT = "#FFFFFF"
-TEXT_SOFT = "#A1A1AA"
-GLASS_BORDER = "rgba(255,255,255,0.06)"
+_palette = theme.get_palette()
+BG = _palette["BG"]
+CARD = _palette["CARD"]
+CARD2 = _palette["CARD2"]
+BORDER = _palette["BORDER"]
+ACCENT = _palette["ACCENT"]
+ACCENT2 = _palette["ACCENT2"]
+TEXT = _palette["TEXT"]
+TEXT_SOFT = _palette["TEXT_SOFT"]
+GLASS_BORDER = _palette["GLASS_BORDER"]
+SHADOW_40 = theme.shadow_rgba(0.4, _palette)
+ACCENT_GLOW_14 = theme.accent_rgba(0.14, _palette)
+ACCENT_GLOW_22 = theme.accent_rgba(0.22, _palette)
+ACCENT_GLOW_30 = theme.accent_rgba(0.3, _palette)
+ACCENT_GLOW_35 = theme.accent_rgba(0.35, _palette)
+ACCENT_GLOW_0 = theme.accent_rgba(0, _palette)
+ACCENT_DEEP = _palette["ACCENT_DEEP"]
 
 SORT_OPTIONS = ["Recently Added", "Title A-Z", "Author A-Z"]
 
@@ -32,7 +40,7 @@ PAGE_CSS = f"""
 
 .stApp {{
     background:
-        radial-gradient(ellipse 700px 420px at 82% -8%, rgba(139,92,246,0.14) 0%, rgba(139,92,246,0) 60%),
+        radial-gradient(ellipse 700px 420px at 82% -8%, {ACCENT_GLOW_14} 0%, {ACCENT_GLOW_0} 60%),
         {BG} !important;
 }}
 [data-testid="stHeader"] {{ background: transparent !important; }}
@@ -49,7 +57,7 @@ PAGE_CSS = f"""
 .wl-sub {{ color: {TEXT_SOFT}; font-size: 0.95rem; margin-top: 6px; }}
 .wl-count-card {{
     background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 16px; padding: 14px 26px;
-    text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,.4); min-width: 150px;
+    text-align: center; box-shadow: 0 10px 30px {SHADOW_40}; min-width: 150px;
 }}
 .wl-count-num {{ color: {ACCENT}; font-size: 1.5rem; font-weight: 800; }}
 .wl-count-label {{ color: {TEXT_SOFT}; font-size: 0.72rem; margin-top: 2px; letter-spacing: 0.02em; }}
@@ -57,7 +65,7 @@ PAGE_CSS = f"""
 /* ---- Search + sort ---- */
 div[data-testid="stTextInputRootElement"] {{
     background: {CARD} !important; border: 1px solid {BORDER} !important;
-    border-radius: 14px !important; box-shadow: 0 10px 30px rgba(0,0,0,.4) !important;
+    border-radius: 14px !important; box-shadow: 0 10px 30px {SHADOW_40} !important;
 }}
 div[data-testid="stTextInputRootElement"]:focus-within {{ border-color: {ACCENT} !important; }}
 div[data-testid="stTextInputRootElement"] input {{ background: transparent !important; color: {TEXT} !important; }}
@@ -65,7 +73,7 @@ div[data-testid="stTextInputRootElement"] input::placeholder {{ color: {TEXT_SOF
 
 div[data-testid="stSelectbox"] > div > div {{
     background: {CARD} !important; border: 1px solid {BORDER} !important; border-radius: 14px !important;
-    box-shadow: 0 10px 30px rgba(0,0,0,.4) !important;
+    box-shadow: 0 10px 30px {SHADOW_40} !important;
 }}
 div[data-testid="stSelectbox"] span {{ color: {TEXT} !important; }}
 
@@ -74,7 +82,7 @@ div[data-testid="stSelectbox"] span {{ color: {TEXT} !important; }}
     background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 18px; padding: 14px;
     transition: transform 200ms ease-out, box-shadow 200ms ease-out, border-color 200ms ease-out;
 }}
-.wl-card:hover {{ transform: translateY(-4px); box-shadow: 0 14px 30px rgba(139,92,246,0.22); border-color: rgba(139,92,246,0.3); }}
+.wl-card:hover {{ transform: translateY(-4px); box-shadow: 0 14px 30px {ACCENT_GLOW_22}; border-color: {ACCENT_GLOW_30}; }}
 .wl-cover-wrap {{ border-radius: 10px; overflow: hidden; margin-bottom: 10px; aspect-ratio: 2 / 3; background: {CARD2}; }}
 .wl-cover {{ width: 100%; height: 100%; object-fit: cover; display: block; }}
 .wl-title-text {{
@@ -83,7 +91,7 @@ div[data-testid="stSelectbox"] span {{ color: {TEXT} !important; }}
 }}
 .wl-author {{ color: {TEXT_SOFT}; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 .wl-heart-indicator {{
-    background: {CARD2}; border: 1px solid rgba(139,92,246,0.35); border-radius: 10px; height: 38px;
+    background: {CARD2}; border: 1px solid {ACCENT_GLOW_35}; border-radius: 10px; height: 38px;
     display: flex; align-items: center; justify-content: center; color: {ACCENT}; font-size: 1.05rem; margin-top: 10px;
 }}
 
@@ -114,8 +122,8 @@ div[data-testid="stButton"] > button {{
 }}
 .st-key-wl_browse_lib div[data-testid="stButton"] > button,
 .st-key-wl_browse_reco div[data-testid="stButton"] > button {{
-    background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%) !important; border: none !important; color: #fff !important;
-    box-shadow: 0 10px 24px rgba(139,92,246,0.35) !important;
+    background: linear-gradient(135deg, {ACCENT} 0%, {ACCENT_DEEP} 100%) !important; border: none !important; color: #fff !important;
+    box-shadow: 0 10px 24px {ACCENT_GLOW_35} !important;
 }}
 </style>
 """

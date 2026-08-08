@@ -17,121 +17,134 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import book_search, chatbot, cover_cache, dislikes, library, recommendation_engine
+from logic import book_search, chatbot, cover_cache, dislikes, library, recommendation_engine, theme
 
-_CSS = """
+_css_injected_key = "_ui_components_css_injected"
+
+
+def _css() -> str:
+    """Built fresh per call (not a module-level constant) so it always
+    reflects the current theme/accent -- cheap, pure string formatting."""
+    p = theme.get_palette()
+    accent_glow_14 = theme.accent_rgba(0.14, p)
+    accent_glow_28 = theme.accent_rgba(0.28, p)
+    return f"""
 <style>
-.reco-grid-card {
+.reco-grid-card {{
     font-family: 'Inter', sans-serif;
-    background: #171923;
-    border: 1px solid #23262F;
+    background: {p['CARD']};
+    border: 1px solid {p['CARD2']};
     border-radius: 14px;
     padding: 10px;
     transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.reco-grid-card:hover {
+}}
+.reco-grid-card:hover {{
     transform: translateY(-4px);
-    box-shadow: 0 12px 24px rgba(139, 92, 246, 0.28);
-}
-.reco-grid-cover-wrap { position: relative; margin-bottom: 8px; }
-.reco-grid-cover {
+    box-shadow: 0 12px 24px {accent_glow_28};
+}}
+.reco-grid-cover-wrap {{ position: relative; margin-bottom: 8px; }}
+.reco-grid-cover {{
     width: 100%;
     height: 200px;
     border-radius: 10px;
     object-fit: cover;
-    background: #23262F;
+    background: {p['CARD2']};
     animation: reco-fade-in 400ms ease;
-}
-@keyframes reco-fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-}
-.reco-grid-match {
+}}
+@keyframes reco-fade-in {{
+    from {{ opacity: 0; }}
+    to {{ opacity: 1; }}
+}}
+.reco-grid-match {{
     position: absolute;
     top: 8px;
     right: 8px;
-    background: #8B5CF6;
-    color: #FFFFFF;
+    background: {p['ACCENT']};
+    color: {p['TEXT']};
     font-weight: 700;
     font-size: 0.7rem;
     padding: 3px 8px;
     border-radius: 8px;
-}
-.reco-grid-title {
-    color: #FFFFFF;
+}}
+.reco-grid-title {{
+    color: {p['TEXT']};
     font-weight: 700;
     font-size: 0.9rem;
     margin-bottom: 2px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-.reco-grid-author {
-    color: #A0A4AE;
+}}
+.reco-grid-author {{
+    color: {p['TEXT_SOFT']};
     font-size: 0.78rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-.reco-grid-sub {
-    color: #7E8190;
+}}
+.reco-grid-sub {{
+    color: {p['TEXT_SOFT']};
     font-size: 0.74rem;
     margin-top: 2px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-.reco-popup-meta {
+}}
+.reco-popup-meta {{
     display: flex;
     flex-wrap: wrap;
     gap: 6px 10px;
     margin-bottom: 12px;
-}
-.reco-popup-meta-item {
-    color: #C9B8FF;
-    background: rgba(139, 92, 246, 0.14);
+}}
+.reco-popup-meta-item {{
+    color: {p['ACCENT2']};
+    background: {accent_glow_14};
     border-radius: 999px;
     padding: 3px 10px;
     font-size: 0.72rem;
     font-weight: 600;
-}
-.reco-popup-blurb {
-    color: #C9CCD3;
+}}
+.reco-popup-blurb {{
+    color: {p['TEXT_SOFT']};
     font-size: 0.88rem;
     line-height: 1.5;
     margin-bottom: 10px;
-}
-.reco-popup-blurb-source {
-    color: #6E7180;
+}}
+.reco-popup-blurb-source {{
+    color: {p['TEXT_SOFT']};
     font-size: 0.68rem;
     font-style: italic;
     margin-bottom: 10px;
-}
-.reco-popup-why {
-    color: #A0A4AE;
+}}
+.reco-popup-why {{
+    color: {p['TEXT_SOFT']};
     font-size: 0.8rem;
     line-height: 1.6;
     margin-bottom: 14px;
-}
-div[data-testid="stDialog"] {
+}}
+div[data-testid="stDialog"] {{
     animation: reco-pop-in 180ms ease;
-}
-@keyframes reco-pop-in {
-    from { opacity: 0; transform: scale(0.94); }
-    to { opacity: 1; transform: scale(1); }
-}
+}}
+@keyframes reco-pop-in {{
+    from {{ opacity: 0; transform: scale(0.94); }}
+    to {{ opacity: 1; transform: scale(1); }}
+}}
 </style>
 """
 
-_css_injected_key = "_ui_components_css_injected"
-
 
 def inject_css() -> None:
-    """Idempotent per session -- safe to call from every page that uses
-    these components without duplicating the <style> block on each rerun."""
-    if not st.session_state.get(_css_injected_key):
-        st.markdown(_CSS, unsafe_allow_html=True)
-        st.session_state[_css_injected_key] = True
+    """Idempotent per theme/accent combo -- safe to call from every page
+    that uses these components without duplicating the <style> block on
+    each rerun, but still re-injects the moment the user changes theme or
+    accent on Settings and navigates back (a plain once-per-session guard
+    would otherwise leave this page stuck on whatever was active on first
+    visit until a hard refresh)."""
+    settings = theme.get_settings()
+    fingerprint = f"{settings['theme_mode']}:{settings['accent']}"
+    if st.session_state.get(_css_injected_key) != fingerprint:
+        st.markdown(_css(), unsafe_allow_html=True)
+        st.session_state[_css_injected_key] = fingerprint
 
 
 @st.cache_data(show_spinner=False, ttl=300)

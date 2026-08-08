@@ -15,24 +15,39 @@ import random
 
 import streamlit as st
 
-from logic import music_links, music_moods, official_playlists, saved_moods, storage
+from logic import music_links, music_moods, official_playlists, saved_moods, storage, theme
 
 st.set_page_config(page_title="LQMusic - LoreQ AI", page_icon="🎧", layout="wide")
 
 # ---------------------------------------------------------------------------
-# Palette — literal values only, no CSS custom properties. Confirmed earlier
-# this session (live DOM inspection) that var(--x) silently fails to resolve
-# inside Streamlit's markdown-injected <style> tags on this setup.
+# Palette — sourced from logic/theme.py, shared by every page. Still literal
+# values only (not CSS custom properties): confirmed earlier this session
+# (live DOM inspection) that var(--x) silently fails to resolve inside
+# Streamlit's markdown-injected <style> tags on this setup.
 # ---------------------------------------------------------------------------
-BG = "#08080A"
-CARD = "#111114"
-BORDER = "#232329"
-ACCENT = "#8B5CF6"
-ACCENT2 = "#A855F7"
-TEXT = "#FFFFFF"
-TEXT_SOFT = "#A1A1AA"
-SUCCESS = "#22C55E"
-GLASS_BORDER = "rgba(255,255,255,0.06)"
+_palette = theme.get_palette()
+BG = _palette["BG"]
+CARD = _palette["CARD"]
+BORDER = _palette["BORDER"]
+ACCENT = _palette["ACCENT"]
+ACCENT2 = _palette["ACCENT2"]
+ACCENT_DEEP = _palette["ACCENT_DEEP"]
+TEXT = _palette["TEXT"]
+TEXT_SOFT = _palette["TEXT_SOFT"]
+SUCCESS = _palette["SUCCESS"]
+GLASS_BORDER = _palette["GLASS_BORDER"]
+HERO_STOP_1 = _palette["HERO_STOP_1"]
+HERO_STOP_2 = _palette["HERO_STOP_2"]
+SKELETON_SHIMMER = _palette["SKELETON_SHIMMER"]
+SHADOW_40 = theme.shadow_rgba(0.4, _palette)
+SHADOW_45 = theme.shadow_rgba(0.45, _palette)
+SHADOW_60 = theme.shadow_rgba(0.6, _palette)
+ACCENT_GLOW_25 = theme.accent_rgba(0.25, _palette)
+ACCENT_GLOW_28 = theme.accent_rgba(0.28, _palette)
+ACCENT_GLOW_30 = theme.accent_rgba(0.3, _palette)
+ACCENT_GLOW_35 = theme.accent_rgba(0.35, _palette)
+ACCENT_GLOW_40 = theme.accent_rgba(0.4, _palette)
+CARD_TRANSLUCENT = theme.card_rgba(0.82, _palette)
 
 # ---------------------------------------------------------------------------
 # SVG motif library — stylized/abstract line-icons over a gradient-blob
@@ -180,8 +195,8 @@ PAGE_CSS = f"""
 .lq-hero {{
     position: relative; border-radius: 24px; overflow: hidden; min-height: 320px;
     display: flex; align-items: center; padding: 44px; margin-bottom: 36px;
-    border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px rgba(0,0,0,.45);
-    background: radial-gradient(ellipse at 30% 30%, #2B1250 0%, #0E0818 55%, {BG} 100%);
+    border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px {SHADOW_45};
+    background: radial-gradient(ellipse at 30% 30%, {HERO_STOP_1} 0%, {HERO_STOP_2} 55%, {BG} 100%);
 }}
 .lq-hero-art {{ position: absolute; right: -4%; top: 50%; transform: translateY(-50%); width: 46%; height: 82%;
     opacity: 0.95; animation: lq-float 5s ease-in-out infinite; pointer-events: none; }}
@@ -199,10 +214,10 @@ PAGE_CSS = f"""
 
 .lq-mood-card {{
     position: relative; flex: 0 0 210px; height: 250px; border-radius: 20px; overflow: hidden;
-    border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px rgba(0,0,0,.45);
+    border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px {SHADOW_45};
     transition: transform 250ms ease-out, box-shadow 250ms ease-out;
 }}
-.lq-mood-card:hover {{ transform: translateY(-6px) scale(1.02); box-shadow: 0 12px 32px rgba(139,92,246,0.35), 0 10px 35px rgba(0,0,0,.45); }}
+.lq-mood-card:hover {{ transform: translateY(-6px) scale(1.02); box-shadow: 0 12px 32px {ACCENT_GLOW_35}, 0 10px 35px {SHADOW_45}; }}
 .lq-mood-art {{ position: absolute; inset: 0; }}
 .lq-mood-overlay {{ position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.88), rgba(0,0,0,0.05) 65%);
     display: flex; flex-direction: column; justify-content: flex-end; padding: 16px; }}
@@ -217,21 +232,21 @@ PAGE_CSS = f"""
 /* ---- Session cards (compact squares) ---- */
 .lq-session-card {{
     position: relative; flex: 0 0 130px; height: 130px; border-radius: 18px; overflow: hidden;
-    border: 1px solid {GLASS_BORDER}; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    border: 1px solid {GLASS_BORDER}; box-shadow: 0 8px 24px {SHADOW_40};
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
     transition: transform 250ms ease-out, box-shadow 250ms ease-out;
 }}
-.lq-session-card:hover {{ transform: translateY(-4px) scale(1.03); box-shadow: 0 0 22px rgba(139,92,246,0.4); }}
+.lq-session-card:hover {{ transform: translateY(-4px) scale(1.03); box-shadow: 0 0 22px {ACCENT_GLOW_40}; }}
 .lq-session-emoji {{ font-size: 1.6rem; }}
 .lq-session-label {{ color: {TEXT}; font-weight: 700; font-size: 0.76rem; text-align: center; padding: 0 8px; }}
 
 /* ---- Featured playlist posters ---- */
 .lq-poster {{
     position: relative; border-radius: 22px; overflow: hidden; height: 300px;
-    border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px rgba(0,0,0,.45);
+    border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px {SHADOW_45};
     transition: transform 250ms ease-out, box-shadow 250ms ease-out; margin-bottom: 10px;
 }}
-.lq-poster:hover {{ transform: translateY(-6px) scale(1.015); box-shadow: 0 14px 34px rgba(139,92,246,0.3), 0 10px 35px rgba(0,0,0,.45); }}
+.lq-poster:hover {{ transform: translateY(-6px) scale(1.015); box-shadow: 0 14px 34px {ACCENT_GLOW_30}, 0 10px 35px {SHADOW_45}; }}
 .lq-poster-art {{ position: absolute; inset: 0; }}
 .lq-poster-cover {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }}
 .lq-poster-overlay {{ position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.35) 55%, rgba(0,0,0,0.05) 100%);
@@ -244,15 +259,15 @@ PAGE_CSS = f"""
 
 /* ---- Generic glass card (Recently Explored / empty states / skeleton) ---- */
 .lq-glass {{ background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 20px; padding: 18px;
-    box-shadow: 0 10px 35px rgba(0,0,0,.45); }}
-.lq-glass:hover {{ box-shadow: 0 0 22px rgba(139,92,246,0.28), 0 10px 35px rgba(0,0,0,.45); }}
+    box-shadow: 0 10px 35px {SHADOW_45}; }}
+.lq-glass:hover {{ box-shadow: 0 0 22px {ACCENT_GLOW_28}, 0 10px 35px {SHADOW_45}; }}
 
 .lq-empty {{ text-align: center; padding: 60px 20px; }}
 .lq-empty-icon {{ font-size: 2.6rem; margin-bottom: 14px; opacity: 0.8; }}
 .lq-empty-text {{ color: {TEXT_SOFT}; font-size: 1rem; margin-bottom: 18px; }}
 
 .lq-skeleton {{ flex: 0 0 210px; height: 250px; border-radius: 20px; border: 1px solid {GLASS_BORDER};
-    background: linear-gradient(90deg, {CARD} 0%, #1c1c22 50%, {CARD} 100%); background-size: 600px 100%;
+    background: linear-gradient(90deg, {CARD} 0%, {SKELETON_SHIMMER} 50%, {CARD} 100%); background-size: 600px 100%;
     animation: lq-shimmer 1.6s linear infinite; }}
 
 /* ---- Buttons: base (unselected/default) ---- */
@@ -263,22 +278,22 @@ div[data-testid="stButton"] > button, div[data-testid="stLinkButton"] > a {{
 }}
 div[data-testid="stButton"] > button:hover, div[data-testid="stLinkButton"] > a:hover {{
     border-color: {ACCENT} !important; transform: translateY(-2px);
-    box-shadow: 0 6px 18px rgba(139,92,246,0.25) !important;
+    box-shadow: 0 6px 18px {ACCENT_GLOW_25} !important;
 }}
 
 /* Primary CTA buttons (hero, hero hero-primary via key targeting) */
 .st-key-lq_surprise div[data-testid="stButton"] > button,
 .st-key-lq_hero_generate div[data-testid="stButton"] > button {{
-    background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%) !important;
+    background: linear-gradient(135deg, {ACCENT} 0%, {ACCENT_DEEP} 100%) !important;
     border: none !important; color: #fff !important; padding: 0.7rem 1.1rem !important;
-    box-shadow: 0 10px 24px rgba(139,92,246,0.35) !important;
+    box-shadow: 0 10px 24px {ACCENT_GLOW_35} !important;
 }}
 
 /* Mini player */
 .lq-player {{
     position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 999;
-    width: min(920px, 92vw); background: rgba(17,17,20,0.82); backdrop-filter: blur(16px);
-    border: 1px solid {GLASS_BORDER}; border-radius: 20px; box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+    width: min(920px, 92vw); background: {CARD_TRANSLUCENT}; backdrop-filter: blur(16px);
+    border: 1px solid {GLASS_BORDER}; border-radius: 20px; box-shadow: 0 16px 40px {SHADOW_60};
     padding: 12px 18px; display: flex; align-items: center; gap: 14px;
 }}
 .lq-player-art {{ width: 46px; height: 46px; border-radius: 10px; overflow: hidden; flex: 0 0 46px; }}
@@ -292,7 +307,7 @@ div[data-testid="stButton"] > button:hover, div[data-testid="stLinkButton"] > a:
    input > div[stTextInputRootElement] > div.react-aria-TextField > div[stTextInput] */
 div[data-testid="stTextInputRootElement"] {{
     background: {CARD} !important; border: 1px solid {BORDER} !important;
-    border-radius: 14px !important; box-shadow: 0 10px 35px rgba(0,0,0,.45) !important;
+    border-radius: 14px !important; box-shadow: 0 10px 35px {SHADOW_45} !important;
 }}
 div[data-testid="stTextInputRootElement"]:focus-within {{ border-color: {ACCENT} !important; }}
 div[data-testid="stTextInputRootElement"] input {{

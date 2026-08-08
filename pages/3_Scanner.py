@@ -1,4 +1,4 @@
-"""AI Bookshelf Scanner — UI-only redesign matching the dark-purple
+"""AI Book Scanner — UI-only redesign matching the dark-purple
 glassmorphism visual language of pages/5_Dashboard.py / pages/6_LQMusic.py /
 pages/4_Companion.py. Every backend call below (scanner, book_identifier,
 book_matcher, book_api, library) is unchanged from the previous version of
@@ -12,24 +12,47 @@ import random
 import streamlit as st
 from PIL import Image
 
-from logic import book_api, book_identifier, book_matcher, cover_cache, library, scanner
+from logic import book_api, book_identifier, book_matcher, cover_cache, library, scanner, theme
 
 st.set_page_config(page_title="Scanner - LoreQ AI", page_icon="📷", layout="wide")
 
 # ---------------------------------------------------------------------------
-# Palette — same literal tokens as pages/5_Dashboard.py / pages/6_LQMusic.py.
+# Palette — sourced from logic/theme.py, shared by every page.
 # ---------------------------------------------------------------------------
-BG = "#08080A"
-CARD = "#111114"
-CARD2 = "#17171C"
-BORDER = "#232329"
-ACCENT = "#8B5CF6"
-ACCENT2 = "#A855F7"
-TEXT = "#FFFFFF"
-TEXT_SOFT = "#A1A1AA"
-SUCCESS = "#22C55E"
-AMBER = "#F59E0B"
-GLASS_BORDER = "rgba(255,255,255,0.06)"
+_palette = theme.get_palette()
+BG = _palette["BG"]
+CARD = _palette["CARD"]
+CARD2 = _palette["CARD2"]
+BORDER = _palette["BORDER"]
+ACCENT = _palette["ACCENT"]
+ACCENT2 = _palette["ACCENT2"]
+ACCENT_DEEP = _palette["ACCENT_DEEP"]
+TEXT = _palette["TEXT"]
+TEXT_SOFT = _palette["TEXT_SOFT"]
+SUCCESS = _palette["SUCCESS"]
+AMBER = _palette["AMBER"]
+GLASS_BORDER = _palette["GLASS_BORDER"]
+SHADOW_45 = theme.shadow_rgba(0.45, _palette)
+SHADOW_55 = theme.shadow_rgba(0.55, _palette)
+HAIRLINE_03 = theme.text_rgba(0.028, _palette)
+ACCENT_GLOW_0 = theme.accent_rgba(0, _palette)
+ACCENT_GLOW_07 = theme.accent_rgba(0.07, _palette)
+ACCENT_GLOW_08 = theme.accent_rgba(0.08, _palette)
+ACCENT_GLOW_18 = theme.accent_rgba(0.18, _palette)
+ACCENT_GLOW_20 = theme.accent_rgba(0.20, _palette)
+ACCENT_GLOW_25 = theme.accent_rgba(0.25, _palette)
+ACCENT_GLOW_28 = theme.accent_rgba(0.28, _palette)
+ACCENT_GLOW_30 = theme.accent_rgba(0.3, _palette)
+ACCENT_GLOW_35 = theme.accent_rgba(0.35, _palette)
+ACCENT_GLOW_40 = theme.accent_rgba(0.4, _palette)
+AMBER_GLOW_08 = theme.amber_rgba(0.08, _palette)
+AMBER_GLOW_12 = theme.amber_rgba(0.12, _palette)
+AMBER_GLOW_16 = theme.amber_rgba(0.16, _palette)
+AMBER_GLOW_35 = theme.amber_rgba(0.35, _palette)
+SUCCESS_GLOW_12 = theme.success_rgba(0.12, _palette)
+SUCCESS_GLOW_14 = theme.success_rgba(0.14, _palette)
+SUCCESS_GLOW_16 = theme.success_rgba(0.16, _palette)
+SUCCESS_GLOW_30 = theme.success_rgba(0.3, _palette)
 
 PAGE_CSS = f"""
 <style>
@@ -44,15 +67,15 @@ PAGE_CSS = f"""
 .scan-bg {{
     position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
     background:
-        radial-gradient(ellipse 900px 600px at 88% -6%, rgba(139,92,246,0.20) 0%, rgba(139,92,246,0) 60%),
+        radial-gradient(ellipse 900px 600px at 88% -6%, {ACCENT_GLOW_20} 0%, {ACCENT_GLOW_0} 60%),
         radial-gradient(circle at 50% 50%, transparent 40%, {BG} 100%),
         {BG};
 }}
 .scan-bg::before {{
     content: ""; position: absolute; inset: 0; opacity: 0.5;
     background-image:
-        linear-gradient(rgba(255,255,255,0.028) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,0.028) 1px, transparent 1px);
+        linear-gradient({HAIRLINE_03} 1px, transparent 1px),
+        linear-gradient(90deg, {HAIRLINE_03} 1px, transparent 1px);
     background-size: 42px 42px;
     mask-image: radial-gradient(ellipse 70% 60% at 60% 10%, #000 0%, transparent 75%);
 }}
@@ -69,21 +92,21 @@ PAGE_CSS = f"""
 .scan-header {{ display: flex; align-items: flex-start; gap: 18px; margin-bottom: 32px; }}
 .scan-header-icon {{
     width: 60px; height: 60px; flex: 0 0 60px; border-radius: 18px; display: flex; align-items: center;
-    justify-content: center; font-size: 1.7rem; background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%);
-    box-shadow: 0 10px 24px rgba(139,92,246,0.35);
+    justify-content: center; font-size: 1.7rem; background: linear-gradient(135deg, {ACCENT} 0%, {ACCENT_DEEP} 100%);
+    box-shadow: 0 10px 24px {ACCENT_GLOW_35};
 }}
 .scan-header-title {{ color: {TEXT}; font-size: 2rem; font-weight: 800; line-height: 1.2; margin-bottom: 6px; }}
 .scan-header-sub {{ color: {TEXT_SOFT}; font-size: 0.95rem; line-height: 1.6; max-width: 680px; }}
 
 /* ---- Generic glass card ---- */
 .scan-glass {{ background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 22px; padding: 24px;
-    box-shadow: 0 10px 35px rgba(0,0,0,.45); }}
+    box-shadow: 0 10px 35px {SHADOW_45}; }}
 
 /* ---- OCR-missing warning card (amber) ---- */
 .scan-warn-card {{
-    background: linear-gradient(180deg, rgba(245,158,11,0.08) 0%, {CARD} 65%);
-    border: 1px solid rgba(245,158,11,0.35); border-radius: 22px; padding: 34px; text-align: center;
-    box-shadow: 0 10px 35px rgba(0,0,0,.45); max-width: 620px; margin: 12px auto;
+    background: linear-gradient(180deg, {AMBER_GLOW_08} 0%, {CARD} 65%);
+    border: 1px solid {AMBER_GLOW_35}; border-radius: 22px; padding: 34px; text-align: center;
+    box-shadow: 0 10px 35px {SHADOW_45}; max-width: 620px; margin: 12px auto;
 }}
 .scan-warn-icon {{ font-size: 2.4rem; margin-bottom: 12px; }}
 .scan-warn-title {{ color: {TEXT}; font-weight: 800; font-size: 1.2rem; margin-bottom: 10px; }}
@@ -91,18 +114,18 @@ PAGE_CSS = f"""
 
 /* ---- Groq-missing soft notice ---- */
 .scan-info-card {{
-    background: rgba(139,92,246,0.08); border: 1px solid rgba(139,92,246,0.25); border-radius: 16px;
-    padding: 14px 18px; color: #D9CCFF; font-size: 0.84rem; line-height: 1.5; margin-bottom: 20px;
+    background: {ACCENT_GLOW_08}; border: 1px solid {ACCENT_GLOW_25}; border-radius: 16px;
+    padding: 14px 18px; color: {ACCENT2}; font-size: 0.84rem; line-height: 1.5; margin-bottom: 20px;
 }}
 
 /* ---- Upload card ---- */
 .st-key-scan_upload_card {{
-    background: {CARD} !important; border: 2px dashed rgba(139,92,246,0.4) !important; border-radius: 22px !important;
+    background: {CARD} !important; border: 2px dashed {ACCENT_GLOW_40} !important; border-radius: 22px !important;
     padding: 30px 22px 14px 22px !important; text-align: center; transition: border-color 250ms ease-out, box-shadow 250ms ease-out, transform 250ms ease-out;
-    box-shadow: 0 10px 35px rgba(0,0,0,.45);
+    box-shadow: 0 10px 35px {SHADOW_45};
 }}
 .st-key-scan_upload_card:hover {{
-    border-color: {ACCENT} !important; box-shadow: 0 0 32px rgba(139,92,246,0.28), 0 10px 35px rgba(0,0,0,.45);
+    border-color: {ACCENT} !important; box-shadow: 0 0 32px {ACCENT_GLOW_28}, 0 10px 35px {SHADOW_45};
     transform: translateY(-2px);
 }}
 .st-key-scan_upload_card [data-testid="stFileUploaderDropzone"] {{
@@ -113,8 +136,8 @@ PAGE_CSS = f"""
     color: {TEXT_SOFT} !important; font-size: 0.78rem !important;
 }}
 .st-key-scan_upload_card [data-testid="stFileUploaderDropzone"] [data-testid^="stBaseButton"] {{
-    background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%) !important; border: none !important;
-    border-radius: 12px !important; box-shadow: 0 10px 24px rgba(139,92,246,0.35) !important;
+    background: linear-gradient(135deg, {ACCENT} 0%, {ACCENT_DEEP} 100%) !important; border: none !important;
+    border-radius: 12px !important; box-shadow: 0 10px 24px {ACCENT_GLOW_35} !important;
 }}
 .st-key-scan_upload_card [data-testid="stFileUploaderDropzone"] [data-testid^="stBaseButton"] p,
 .st-key-scan_upload_card [data-testid="stFileUploaderDropzone"] [data-testid^="stBaseButton"] span {{
@@ -125,7 +148,7 @@ PAGE_CSS = f"""
 .scan-upload-or {{ color: {TEXT_SOFT}; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }}
 
 [data-testid="stImage"] img {{
-    border-radius: 18px !important; border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px rgba(0,0,0,.45) !important;
+    border-radius: 18px !important; border: 1px solid {GLASS_BORDER}; box-shadow: 0 10px 35px {SHADOW_45} !important;
 }}
 
 /* ---- How AI Works: horizontal numbered stepper ---- */
@@ -137,19 +160,19 @@ PAGE_CSS = f"""
 .scan-step-icon {{
     position: relative; width: 42px; height: 42px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     font-size: 1.05rem; background: {CARD2}; border: 1px solid {GLASS_BORDER}; margin-bottom: 8px;
-    box-shadow: 0 0 0 4px rgba(139,92,246,0.07);
+    box-shadow: 0 0 0 4px {ACCENT_GLOW_07};
 }}
 .scan-step-num {{
     position: absolute; top: -4px; right: -4px; width: 17px; height: 17px; border-radius: 50%; font-size: 0.58rem; font-weight: 800;
     display: flex; align-items: center; justify-content: center; color: #fff;
-    background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%); border: 2px solid {CARD};
+    background: linear-gradient(135deg, {ACCENT} 0%, {ACCENT_DEEP} 100%); border: 2px solid {CARD};
 }}
 .scan-step-title {{ color: {TEXT}; font-weight: 700; font-size: 0.72rem; line-height: 1.2; }}
 .scan-step-arrow {{ color: {ACCENT}; font-size: 1rem; opacity: 0.55; align-self: center; margin-top: 13px; }}
 
 /* ---- Progress card ---- */
 .scan-progress-card {{ background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 22px; padding: 26px;
-    box-shadow: 0 10px 35px rgba(0,0,0,.45); margin: 18px 0; }}
+    box-shadow: 0 10px 35px {SHADOW_45}; margin: 18px 0; }}
 .scan-progress-title {{ color: {TEXT}; font-weight: 800; font-size: 1.05rem; margin-bottom: 14px; }}
 .scan-progress-track {{ height: 8px; border-radius: 999px; background: {BORDER}; overflow: hidden; margin-bottom: 18px; }}
 .scan-progress-fill {{
@@ -173,24 +196,24 @@ PAGE_CSS = f"""
 .scan-section-sub {{ color: {TEXT_SOFT}; font-size: 0.86rem; margin-bottom: 18px; }}
 .scan-book-card {{
     background: {CARD}; border: 1px solid {GLASS_BORDER}; border-radius: 22px; padding: 16px; height: 100%;
-    box-shadow: 0 10px 35px rgba(0,0,0,.45); transition: transform 220ms ease-out, box-shadow 220ms ease-out, border-color 220ms ease-out;
+    box-shadow: 0 10px 35px {SHADOW_45}; transition: transform 220ms ease-out, box-shadow 220ms ease-out, border-color 220ms ease-out;
 }}
-.scan-book-card:hover {{ transform: translateY(-5px); box-shadow: 0 14px 32px rgba(139,92,246,0.25), 0 10px 35px rgba(0,0,0,.45); border-color: rgba(139,92,246,0.3); }}
+.scan-book-card:hover {{ transform: translateY(-5px); box-shadow: 0 14px 32px {ACCENT_GLOW_25}, 0 10px 35px {SHADOW_45}; border-color: {ACCENT_GLOW_30}; }}
 .scan-book-top {{ display: flex; gap: 12px; margin-bottom: 10px; }}
 .scan-book-cover {{ width: 72px; height: 104px; flex: 0 0 72px; border-radius: 8px; object-fit: cover; background: {CARD2}; }}
 .scan-book-info {{ flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }}
 .scan-book-title {{ color: {TEXT}; font-weight: 700; font-size: 0.92rem; line-height: 1.25;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }}
 .scan-book-author {{ color: {TEXT_SOFT}; font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.scan-book-rating {{ color: #FBBF24; font-size: 0.76rem; }}
+.scan-book-rating {{ color: {AMBER}; font-size: 0.76rem; }}
 .scan-badge-row {{ display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }}
 .scan-badge {{ font-size: 0.68rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; letter-spacing: 0.02em; }}
-.scan-badge-green {{ background: rgba(34,197,94,0.16); color: #4ADE80; }}
-.scan-badge-purple {{ background: rgba(139,92,246,0.18); color: #C4B5FD; }}
-.scan-badge-amber {{ background: rgba(245,158,11,0.16); color: #FBBF24; }}
+.scan-badge-green {{ background: {SUCCESS_GLOW_16}; color: {SUCCESS}; }}
+.scan-badge-purple {{ background: {ACCENT_GLOW_18}; color: {ACCENT2}; }}
+.scan-badge-amber {{ background: {AMBER_GLOW_16}; color: {AMBER}; }}
 .scan-status {{ font-size: 0.68rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; }}
-.scan-status-verified {{ background: rgba(34,197,94,0.12); color: #4ADE80; }}
-.scan-status-review {{ background: rgba(245,158,11,0.12); color: #FBBF24; }}
+.scan-status-verified {{ background: {SUCCESS_GLOW_12}; color: {SUCCESS}; }}
+.scan-status-review {{ background: {AMBER_GLOW_12}; color: {AMBER}; }}
 .scan-book-caption {{ color: {TEXT_SOFT}; font-size: 0.78rem; line-height: 1.5; margin: 10px 0 4px 0; }}
 .scan-detail-meta {{ color: {TEXT_SOFT}; font-size: 0.78rem; line-height: 1.6; }}
 .scan-detail-alt-row {{ display: flex; align-items: center; gap: 10px; padding: 6px 0; }}
@@ -203,19 +226,26 @@ div[data-testid="stButton"] > button, div[data-testid="stLinkButton"] > a {{
     background: {CARD} !important; color: {TEXT} !important; border: 1px solid {BORDER} !important;
 }}
 div[data-testid="stButton"] > button:hover, div[data-testid="stLinkButton"] > a:hover {{
-    border-color: {ACCENT} !important; transform: translateY(-2px); box-shadow: 0 6px 18px rgba(139,92,246,0.25) !important;
+    border-color: {ACCENT} !important; transform: translateY(-2px); box-shadow: 0 6px 18px {ACCENT_GLOW_25} !important;
 }}
 div[data-testid="stButton"] > button:disabled {{ opacity: 0.6 !important; transform: none !important; }}
 .st-key-scan_button div[data-testid="stButton"] > button,
 .st-key-scan_lib_btn div[data-testid="stButton"] > button {{
-    background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%) !important; border: none !important; color: #fff !important;
-    box-shadow: 0 10px 24px rgba(139,92,246,0.35) !important;
+    background: linear-gradient(135deg, {ACCENT} 0%, {ACCENT_DEEP} 100%) !important; border: none !important; color: #fff !important;
+    box-shadow: 0 10px 24px {ACCENT_GLOW_35} !important;
 }}
 [class*="st-key-scan_add_"] div[data-testid="stButton"] > button {{
-    background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%) !important; border: none !important; color: #fff !important;
+    background: linear-gradient(135deg, {ACCENT} 0%, {ACCENT_DEEP} 100%) !important; border: none !important; color: #fff !important;
 }}
 [class*="st-key-scan_add_"] div[data-testid="stButton"] > button:disabled {{
-    background: rgba(34,197,94,0.14) !important; color: #4ADE80 !important; border: 1px solid rgba(34,197,94,0.3) !important;
+    background: {SUCCESS_GLOW_14} !important; color: {SUCCESS} !important; border: 1px solid {SUCCESS_GLOW_30} !important;
+}}
+[class*="st-key-scan_wish_"] div[data-testid="stButton"] > button {{
+    background: transparent !important; border: 1px solid {BORDER} !important; color: {ACCENT2} !important;
+    font-size: 1.1rem !important; padding: 0 !important;
+}}
+[class*="st-key-scan_wish_"] div[data-testid="stButton"] > button:hover {{
+    border-color: {ACCENT} !important; color: {ACCENT} !important;
 }}
 
 /* ---- Popover ("Details") ---- */
@@ -227,7 +257,7 @@ div[data-testid="stButton"] > button:disabled {{ opacity: 0.6 !important; transf
 [data-testid="stPopoverButton"]:hover {{ border-color: {ACCENT} !important; }}
 [data-testid="stPopoverBody"] {{
     background: {CARD2} !important; border: 1px solid {GLASS_BORDER} !important; border-radius: 16px !important;
-    box-shadow: 0 14px 34px rgba(0,0,0,.55) !important;
+    box-shadow: 0 14px 34px {SHADOW_55} !important;
 }}
 [data-testid="stPopoverBody"] p, [data-testid="stPopoverBody"] span,
 [data-testid="stPopoverBody"] label, [data-testid="stPopoverBody"] div {{ color: {TEXT}; }}
@@ -262,8 +292,8 @@ st.markdown(
     '<div class="scan-header scan-fade">'
     '<div class="scan-header-icon">📷</div>'
     '<div>'
-    '<div class="scan-header-title">AI Bookshelf Scanner</div>'
-    '<div class="scan-header-sub">Upload a photo of your bookshelf and let LoreQ AI identify every '
+    '<div class="scan-header-title">AI Book Scanner</div>'
+    '<div class="scan-header-sub">Upload photos of your books and let LoreQ AI identify every '
     'title, correct OCR mistakes, verify matches with Google Books, and instantly add them to your '
     'digital library.</div>'
     '</div></div>',
@@ -281,7 +311,7 @@ if not scanner.is_available():
         '<div class="scan-warn-card scan-fade">'
         '<div class="scan-warn-icon">⚠️</div>'
         '<div class="scan-warn-title">OCR Engine Not Installed</div>'
-        '<div class="scan-warn-text">Tesseract OCR is required for bookshelf scanning.<br>'
+        '<div class="scan-warn-text">Tesseract OCR is required for book scanning.<br>'
         'Install it to enable automatic book recognition.<br>'
         'You can still manually add books from your Library.</div>'
         '</div>',
@@ -316,12 +346,12 @@ with left:
     with st.container(key="scan_upload_card"):
         st.markdown(
             '<div class="scan-upload-icon">☁️</div>'
-            '<div class="scan-upload-title">Drop your bookshelf image here</div>'
+            '<div class="scan-upload-title">Drop your book photos here</div>'
             '<div class="scan-upload-or">or use the button below</div>',
             unsafe_allow_html=True,
         )
         uploaded = st.file_uploader(
-            "Upload a bookshelf photo", type=["png", "jpg", "jpeg"],
+            "Upload a book photo", type=["png", "jpg", "jpeg"],
             key="scan_uploader", label_visibility="collapsed",
         )
 
@@ -336,7 +366,7 @@ with left:
 
 with right:
     steps = [
-        ("📷", "Upload bookshelf"),
+        ("📷", "Upload photos"),
         ("🔍", "OCR reads spines"),
         ("🧠", "AI fixes mistakes"),
         ("📚", "Add to Library"),
@@ -378,7 +408,7 @@ def _render_progress(ph, current: int) -> None:
             items.append(f'<div class="scan-stage-item scan-stage-pending">○ {html_lib.escape(label)}</div>')
     ph.markdown(
         '<div class="scan-progress-card scan-fade">'
-        '<div class="scan-progress-title">Scanning your bookshelf...</div>'
+        '<div class="scan-progress-title">Scanning your books...</div>'
         '<div class="scan-progress-track"><div class="scan-progress-fill"></div></div>'
         f'<div class="scan-stage-list">{"".join(items)}</div>'
         '</div>',
@@ -516,12 +546,12 @@ if st.session_state.get("scan_results"):
 
                     st.markdown(_book_card_html(m, similarity, confidence), unsafe_allow_html=True)
 
-                    btn_cols = st.columns(2)
+                    already_added = m["google_id"] in added_ids
+                    btn_cols = st.columns([3, 1, 2])
                     with btn_cols[0]:
                         with st.container(key=f"scan_add_{i}_{m['google_id']}"):
-                            already_added = m["google_id"] in added_ids
                             if st.button(
-                                "✓ Added" if already_added else "Add",
+                                "✓ Added" if already_added else "📚 Add to Library",
                                 key=f"scan_add_btn_{i}_{m['google_id']}",
                                 width="stretch", disabled=already_added,
                             ):
@@ -532,6 +562,18 @@ if st.session_state.get("scan_results"):
                                 else:
                                     st.toast(f"'{m['title']}' already in library")
                     with btn_cols[1]:
+                        with st.container(key=f"scan_wish_{i}_{m['google_id']}"):
+                            if st.button(
+                                "♥", key=f"scan_wish_btn_{i}_{m['google_id']}",
+                                width="stretch", disabled=already_added, help="Add to Wishlist",
+                            ):
+                                _, created = library.add_book(m, status="want_to_read")
+                                added_ids.add(m["google_id"])
+                                if created:
+                                    st.toast(f"Added \"{m['title']}\" to your wishlist!")
+                                else:
+                                    st.toast(f"'{m['title']}' already in library")
+                    with btn_cols[2]:
                         with st.popover("Details", width="stretch"):
                             st.markdown(f"**AI read:** _{html_lib.escape(header)}_ · {confidence:.0%} confidence")
                             desc = (m.get("description") or "").strip()
@@ -566,20 +608,12 @@ if st.session_state.get("scan_results"):
                                             st.session_state[pick_key] = alt_idx
                                             st.rerun()
 
-    if added_ids:
-        st.divider()
-        cols = st.columns([1, 1, 1])
-        with cols[1]:
-            with st.container(key="scan_lib_btn"):
-                if st.button("📚 View in Library", key="scan_view_library", width="stretch"):
-                    st.switch_page("pages/1_Home.py")
-
 elif not uploaded:
     st.markdown(
         '<div class="scan-empty scan-fade">'
         '<div class="scan-empty-icon">📚</div>'
         '<div class="scan-empty-text">Your scanned books will appear here.<br>'
-        'Take a picture of your bookshelf to begin building your digital library.</div>'
+        'Take a picture of your books to begin building your digital library.</div>'
         '</div>',
         unsafe_allow_html=True,
     )

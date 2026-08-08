@@ -25,7 +25,7 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import chatbot, cover_cache, dashboard, journal, library, storage, ui_components
+from logic import chatbot, cover_cache, dashboard, journal, library, storage, theme, ui_components
 
 st.set_page_config(page_title="Home - LoreQ AI", page_icon="🏠", layout="wide")
 
@@ -38,15 +38,47 @@ st.set_page_config(page_title="Home - LoreQ AI", page_icon="🏠", layout="wide"
 if st.session_state.pop("post_onboarding_redirect", None):
     st.switch_page("pages/0_Recommendations.py")
 
-BG = "#0B0915"
-CARD = "#141122"
-BORDER = "rgba(255,255,255,0.08)"
-ACCENT = "#8B5CF6"
-ACCENT2 = "#A855F7"
-TEXT = "#FFFFFF"
-TEXT_SOFT = "rgba(255,255,255,0.7)"
-SUCCESS = "#22C55E"       # Read glow -- muted green, matches pages/6_LQMusic.py's SUCCESS constant
-READING_BLUE = "#3B82F6"  # Currently Reading glow -- soft blue
+# Palette -- sourced from logic/theme.py, shared by every page. BG/CARD/
+# BORDER/TEXT_SOFT are normalized onto the same shared dark values every
+# other page uses (previously a slightly divergent bespoke set here) so this
+# page also gets a maintained light-mode counterpart; the dark-mode delta is
+# tiny and near-invisible (near-black purple-tinted either way).
+_palette = theme.get_palette()
+BG = _palette["BG"]
+CARD = _palette["CARD"]
+CARD2 = _palette["CARD2"]
+BORDER = _palette["BORDER"]
+ACCENT = _palette["ACCENT"]
+ACCENT2 = _palette["ACCENT2"]
+ACCENT_DEEP = _palette["ACCENT_DEEP"]
+TEXT = _palette["TEXT"]
+TEXT_SOFT = _palette["TEXT_SOFT"]
+SUCCESS = _palette["SUCCESS"]       # Read glow -- muted green, matches other pages' SUCCESS constant
+READING_BLUE = _palette["READING_BLUE"]  # Currently Reading glow -- soft blue
+SHADOW_55 = theme.shadow_rgba(0.55, _palette)
+HAIRLINE_04 = theme.text_rgba(0.04, _palette)
+HAIRLINE_05 = theme.text_rgba(0.05, _palette)
+HAIRLINE_18 = theme.text_rgba(0.18, _palette)
+HAIRLINE_45 = theme.text_rgba(0.45, _palette)
+HAIRLINE_50 = theme.text_rgba(0.5, _palette)
+ACCENT_GLOW_06 = theme.accent_rgba(0.06, _palette)
+ACCENT_GLOW_12 = theme.accent_rgba(0.12, _palette)
+ACCENT_GLOW_14 = theme.accent_rgba(0.14, _palette)
+ACCENT_GLOW_16 = theme.accent_rgba(0.16, _palette)
+ACCENT_GLOW_18 = theme.accent_rgba(0.18, _palette)
+ACCENT_GLOW_22 = theme.accent_rgba(0.22, _palette)
+ACCENT_GLOW_25 = theme.accent_rgba(0.25, _palette)
+ACCENT_GLOW_28 = theme.accent_rgba(0.28, _palette)
+ACCENT_GLOW_40 = theme.accent_rgba(0.4, _palette)
+ACCENT_GLOW_45 = theme.accent_rgba(0.45, _palette)
+ACCENT_GLOW_50 = theme.accent_rgba(0.5, _palette)
+ACCENT_GLOW_55 = theme.accent_rgba(0.55, _palette)
+SUCCESS_GLOW_16 = theme.success_rgba(0.16, _palette)
+SUCCESS_GLOW_45 = theme.success_rgba(0.45, _palette)
+SUCCESS_GLOW_50 = theme.success_rgba(0.5, _palette)
+READING_GLOW_16 = theme.reading_blue_rgba(0.16, _palette)
+READING_GLOW_45 = theme.reading_blue_rgba(0.45, _palette)
+READING_GLOW_50 = theme.reading_blue_rgba(0.5, _palette)
 
 HEADER_ILLUSTRATION = """
 <svg width="180" height="150" viewBox="0 0 180 150" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -103,7 +135,7 @@ SQUIGGLE_SVG = """
 
 SEARCH_ICON_DATA_URI = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' "
-    "viewBox='0 0 24 24' fill='none' stroke='rgba(255,255,255,0.45)' stroke-width='2' "
+    f"viewBox='0 0 24 24' fill='none' stroke='{HAIRLINE_45}' stroke-width='2' "
     "stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E"
     "%3Cline x1='21' y1='21' x2='16.65' y2='16.65'/%3E%3C/svg%3E"
 )
@@ -112,6 +144,8 @@ PAGE_CSS = f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700;800&display=swap');
 
+.stApp {{ background: {BG} !important; }}
+[data-testid="stHeader"] {{ background: transparent !important; }}
 .home-serif {{ font-family: 'Playfair Display', serif; }}
 * {{ font-family: 'Inter', sans-serif; }}
 
@@ -120,7 +154,7 @@ PAGE_CSS = f"""
     width: 46px;
     height: 46px;
     border-radius: 50%;
-    background: rgba(139,92,246,0.12);
+    background: {ACCENT_GLOW_12};
     border: 1px solid {BORDER};
     display: flex;
     align-items: center;
@@ -155,7 +189,7 @@ PAGE_CSS = f"""
 #home-search-anchor {{ position: relative; top: -80px; }}
 .st-key-home_search_wrap {{ position: relative; }}
 div[data-testid="stTextInput"] input {{
-    background: rgba(255,255,255,0.04);
+    background: {HAIRLINE_04};
     border: 1.5px solid {BORDER};
     border-radius: 20px;
     color: {TEXT};
@@ -169,7 +203,7 @@ div[data-testid="stTextInput"] input {{
 div[data-testid="stTextInput"] input::placeholder {{ color: {TEXT_SOFT}; }}
 div[data-testid="stTextInput"] input:focus {{
     border-color: {ACCENT};
-    box-shadow: 0 0 0 4px rgba(139,92,246,0.18), 0 0 24px rgba(139,92,246,0.25);
+    box-shadow: 0 0 0 4px {ACCENT_GLOW_18}, 0 0 24px {ACCENT_GLOW_25};
 }}
 .home-search-filter-icon {{
     position: absolute;
@@ -178,7 +212,7 @@ div[data-testid="stTextInput"] input:focus {{
     width: 36px;
     height: 36px;
     border-radius: 11px;
-    background: rgba(255,255,255,0.04);
+    background: {HAIRLINE_04};
     border: 1px solid {BORDER};
     display: flex;
     align-items: center;
@@ -206,13 +240,13 @@ div[data-testid="stTextInput"] input:focus {{
     transition: background 200ms ease;
 }}
 .home-stat-seg:first-child {{ border-left: none; }}
-.home-stat-seg:hover {{ background: rgba(139,92,246,0.06); }}
+.home-stat-seg:hover {{ background: {ACCENT_GLOW_06}; }}
 .home-stat-badge {{
     width: 40px;
     height: 40px;
     border-radius: 12px;
-    background: rgba(139,92,246,0.12);
-    border: 1px solid rgba(139,92,246,0.25);
+    background: {ACCENT_GLOW_12};
+    border: 1px solid {ACCENT_GLOW_25};
     display: flex;
     align-items: center;
     justify-content: center;
@@ -229,7 +263,7 @@ div[data-testid="stTextInput"] input:focus {{
     height: 190px;
     border-radius: 14px;
     object-fit: cover;
-    background: #23262F;
+    background: {CARD2};
     animation: home-fade-in 400ms ease;
 }}
 .home-card-title {{
@@ -266,8 +300,8 @@ div[class*="st-key-lib_card_"] {{
 }}
 div[class*="st-key-lib_card_"]:hover {{
     transform: translateY(-6px);
-    box-shadow: 0 16px 32px rgba(139,92,246,0.28);
-    border-color: rgba(139,92,246,0.4);
+    box-shadow: 0 16px 32px {ACCENT_GLOW_28};
+    border-color: {ACCENT_GLOW_40};
 }}
 
 /* Overlay "..." menu on the cover -- absolutely positioned relative to the
@@ -286,32 +320,32 @@ div[class*="st-key-lib_more_wrap_"] [data-testid="stPopoverButton"] {{
     border-radius: 50% !important;
     padding: 0 !important;
     background: rgba(10,8,16,0.55) !important;
-    border: 1px solid rgba(255,255,255,0.18) !important;
+    border: 1px solid {HAIRLINE_18} !important;
     color: {TEXT} !important;
     font-size: 1rem !important;
     box-shadow: none !important;
 }}
 div[class*="st-key-lib_more_wrap_"] [data-testid="stPopoverButton"]:hover {{
-    background: rgba(139,92,246,0.55) !important;
+    background: {ACCENT_GLOW_55} !important;
     transform: scale(1.06);
 }}
 /* Popover dropdown body -- unstyled default is light/white, breaks the
    dark theme (same fix as pages/2_Wishlist.py's Details popover). */
 [data-testid="stPopoverBody"] {{
     background: {CARD} !important; border: 1px solid {BORDER} !important; border-radius: 14px !important;
-    box-shadow: 0 14px 34px rgba(0,0,0,.55) !important;
+    box-shadow: 0 14px 34px {SHADOW_55} !important;
 }}
 [data-testid="stPopoverBody"] div[data-testid="stButton"] > button {{
     background: transparent !important; color: {TEXT} !important; border: none !important;
     text-align: left !important; justify-content: flex-start !important; font-weight: 500 !important;
 }}
 [data-testid="stPopoverBody"] div[data-testid="stButton"] > button:hover {{
-    background: rgba(139,92,246,0.14) !important;
+    background: {ACCENT_GLOW_14} !important;
 }}
 
 /* Compact 4-icon action row */
 .st-key-home_library_actions div[data-testid="stButton"] > button {{
-    background: rgba(255,255,255,0.05);
+    background: {HAIRLINE_05};
     color: {TEXT};
     border: 1px solid {BORDER};
     border-radius: 10px;
@@ -321,28 +355,28 @@ div[class*="st-key-lib_more_wrap_"] [data-testid="stPopoverButton"]:hover {{
     transition: transform 150ms ease, background 150ms ease, box-shadow 150ms ease;
 }}
 .st-key-home_library_actions div[data-testid="stButton"] > button:hover {{
-    background: rgba(139,92,246,0.16);
+    background: {ACCENT_GLOW_16};
     transform: scale(1.08);
 }}
 .st-key-home_library_actions [data-testid="stHorizontalBlock"] > div:nth-child(1) button:disabled {{
-    background: rgba(34,197,94,0.16) !important;
-    border-color: rgba(34,197,94,0.5) !important;
+    background: {SUCCESS_GLOW_16} !important;
+    border-color: {SUCCESS_GLOW_50} !important;
     color: {SUCCESS} !important;
-    box-shadow: 0 0 14px rgba(34,197,94,0.45);
+    box-shadow: 0 0 14px {SUCCESS_GLOW_45};
     opacity: 1 !important;
 }}
 .st-key-home_library_actions [data-testid="stHorizontalBlock"] > div:nth-child(2) button:disabled {{
-    background: rgba(59,130,246,0.16) !important;
-    border-color: rgba(59,130,246,0.5) !important;
+    background: {READING_GLOW_16} !important;
+    border-color: {READING_GLOW_50} !important;
     color: {READING_BLUE} !important;
-    box-shadow: 0 0 14px rgba(59,130,246,0.45);
+    box-shadow: 0 0 14px {READING_GLOW_45};
     opacity: 1 !important;
 }}
 .st-key-home_library_actions [data-testid="stHorizontalBlock"] > div:nth-child(3) button:disabled {{
-    background: rgba(139,92,246,0.16) !important;
-    border-color: rgba(139,92,246,0.5) !important;
+    background: {ACCENT_GLOW_16} !important;
+    border-color: {ACCENT_GLOW_50} !important;
     color: {ACCENT2} !important;
-    box-shadow: 0 0 14px rgba(139,92,246,0.45);
+    box-shadow: 0 0 14px {ACCENT_GLOW_45};
     opacity: 1 !important;
 }}
 
@@ -360,14 +394,14 @@ div[class*="st-key-cr_card_"] {{
 }}
 div[class*="st-key-cr_card_"]:hover {{
     transform: translateY(-4px);
-    box-shadow: 0 14px 28px rgba(139,92,246,0.22);
+    box-shadow: 0 14px 28px {ACCENT_GLOW_22};
 }}
 .home-cr-cover {{
     width: 58px;
     height: 84px;
     border-radius: 8px;
     object-fit: cover;
-    background: #23262F;
+    background: {CARD2};
     flex-shrink: 0;
 }}
 .home-cr-info {{ flex: 1; min-width: 0; }}
@@ -411,8 +445,8 @@ div[class*="st-key-cr_arrow_wrap_"] div[data-testid="stButton"] > button {{
     min-height: unset !important;
     border-radius: 50% !important;
     padding: 0 !important;
-    background: rgba(139,92,246,0.14) !important;
-    border: 1px solid rgba(139,92,246,0.45) !important;
+    background: {ACCENT_GLOW_14} !important;
+    border: 1px solid {ACCENT_GLOW_45} !important;
     color: {ACCENT2} !important;
     font-size: 1.05rem !important;
     font-weight: 700 !important;
@@ -642,7 +676,7 @@ with st.container(key="home_search_wrap"):
     ui_components.render_search_bar(key_prefix="home", mode="inline_add")
     st.markdown(
         '<div class="home-search-filter-icon">'
-        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.5)" '
+        f'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="{HAIRLINE_50}" '
         'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
         '<polygon points="4,4 20,4 14,12 14,19 10,21 10,12"/></svg>'
         "</div>",

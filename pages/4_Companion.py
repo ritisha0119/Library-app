@@ -14,17 +14,21 @@ import html as html_lib
 
 import streamlit as st
 
-from logic import chatbot, storage
+from logic import chatbot, storage, theme
 
 st.set_page_config(page_title="AI Companion - LoreQ AI", page_icon="💬", layout="wide")
 
-BG = "#08080A"
-CARD = "#111114"
-BORDER = "#232329"
-ACCENT = "#8B5CF6"
-ACCENT2 = "#A855F7"
-TEXT = "#FFFFFF"
-TEXT_SOFT = "#A1A1AA"
+_palette = theme.get_palette()
+BG = _palette["BG"]
+CARD = _palette["CARD"]
+BORDER = _palette["BORDER"]
+ACCENT = _palette["ACCENT"]
+ACCENT2 = _palette["ACCENT2"]
+TEXT = _palette["TEXT"]
+TEXT_SOFT = _palette["TEXT_SOFT"]
+ACCENT_GLOW_12 = theme.accent_rgba(0.12, _palette)
+SHADOW_35 = theme.shadow_rgba(0.35, _palette)
+SHADOW_40 = theme.shadow_rgba(0.4, _palette)
 
 PAGE_CSS = f"""
 <style>
@@ -48,7 +52,7 @@ div[data-testid="stChatMessage"] {{
 }}
 .cmp-bubble {{
     display: inline-block; max-width: 100%; padding: 14px 18px; border-radius: 20px;
-    line-height: 1.55; font-size: 0.95rem; box-shadow: 0 8px 24px rgba(0,0,0,.35);
+    line-height: 1.55; font-size: 0.95rem; box-shadow: 0 8px 24px {SHADOW_35};
 }}
 .cmp-bubble-user {{
     background: linear-gradient(135deg, {ACCENT} 0%, #4C1D95 100%); color: #fff;
@@ -69,14 +73,14 @@ div[data-testid="stChatMessage"] {{
 
 /* Book card */
 .cmp-card {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 20px;
-    padding: 18px; margin: 8px 0 14px 0; box-shadow: 0 10px 30px rgba(0,0,0,.4); }}
+    padding: 18px; margin: 8px 0 14px 0; box-shadow: 0 10px 30px {SHADOW_40}; }}
 .cmp-card-top {{ display: flex; gap: 16px; }}
 .cmp-card-cover {{ width: 96px; height: 144px; border-radius: 10px; object-fit: cover;
-    background: {BORDER}; flex: 0 0 96px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }}
+    background: {BORDER}; flex: 0 0 96px; box-shadow: 0 6px 18px {SHADOW_40}; }}
 .cmp-card-title {{ color: {TEXT}; font-weight: 800; font-size: 1.15rem; line-height: 1.25; }}
 .cmp-card-author {{ color: {ACCENT2}; font-size: 0.85rem; margin: 2px 0 8px 0; }}
 .cmp-card-meta {{ display: flex; flex-wrap: wrap; gap: 6px 10px; }}
-.cmp-card-chip {{ background: rgba(139,92,246,0.12); color: {ACCENT2}; border-radius: 999px;
+.cmp-card-chip {{ background: {ACCENT_GLOW_12}; color: {ACCENT2}; border-radius: 999px;
     padding: 3px 10px; font-size: 0.72rem; font-weight: 600; }}
 .cmp-card-section-title {{ color: {TEXT}; font-weight: 700; font-size: 0.88rem; margin: 14px 0 4px 0; }}
 .cmp-card-section-body {{ color: {TEXT_SOFT}; font-size: 0.85rem; line-height: 1.55; }}
