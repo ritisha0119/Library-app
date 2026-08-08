@@ -50,24 +50,33 @@ DEFAULT_PROFILE = {
 
 
 def _load(path: Path, default):
-    """Reads a JSON file, falling back to (and re-saving) a fresh copy of
-    `default` if the file is missing, has malformed JSON, or -- the case
-    that slipped through before -- contains syntactically valid JSON of the
-    wrong shape (e.g. `null` or `[]` where a profile dict is expected,
-    which crashed every caller with an AttributeError/TypeError instead of
-    a clean, self-healing recovery)."""
-    if not path.exists():
-        _save(path, default)
-        return json.loads(json.dumps(default))
-    with open(path, "r", encoding="utf-8") as f:
-        try:
+    """Reads a JSON file, falling back to (and best-effort re-saving) a
+    fresh copy of `default` if the file is missing, has malformed JSON, has
+    the wrong shape (e.g. `null` or `[]` where a dict is expected), or --
+    the case that slipped through before, seen as a production crash on
+    Streamlit Cloud's filesystem -- any other read/write failure (e.g. a
+    permissions hiccup or a concurrent-write race on shared/ephemeral
+    storage). Every failure mode collapses to the same safe outcome: the
+    caller always gets back a usable in-memory copy of `default`, even if
+    persisting it to disk isn't currently possible, rather than the whole
+    page crashing with an AttributeError/TypeError on whatever the caller
+    does next (almost always a dict method like .setdefault)."""
+    try:
+        if not path.exists():
+            _save(path, default)
+            return json.loads(json.dumps(default))
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        except json.JSONDecodeError:
-            data = None
-    if not isinstance(data, type(default)):
-        data = json.loads(json.dumps(default))
-        _save(path, data)
-    return data
+        if not isinstance(data, type(default)):
+            raise ValueError(f"{path.name}: expected {type(default).__name__}, got {type(data).__name__}")
+        return data
+    except Exception:
+        fresh = json.loads(json.dumps(default))
+        try:
+            _save(path, fresh)
+        except Exception:
+            pass
+        return fresh
 
 
 def _save(path: Path, data) -> None:
