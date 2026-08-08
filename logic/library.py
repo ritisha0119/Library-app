@@ -70,6 +70,7 @@ def add_book(book_data: dict, status: str = "read"):
         "author": author,
         "genre": book_data.get("genre", []),
         "cover_url": book_data.get("cover_url", ""),
+        "isbn": book_data.get("isbn", ""),
         "description": book_data.get("description", ""),
         "status": status,
         "rating": None,
