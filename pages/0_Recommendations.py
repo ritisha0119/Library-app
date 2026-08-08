@@ -240,7 +240,7 @@ def _render_hero(rec: dict, profile: dict) -> None:
         "</div>"
     )
     st.markdown(hero_html, unsafe_allow_html=True)
-    ui_components.action_controls(rec, key_prefix=f"hero_{rec['google_id']}", more_like_this=_more_like_this, add_label="💜 Add to Wishlist")
+    ui_components.action_controls(rec, key_prefix=f"hero_{rec['google_id']}", more_like_this=_more_like_this)
 
 
 def _render_grid(recs: list, profile: dict) -> None:
@@ -252,7 +252,7 @@ def _render_grid(recs: list, profile: dict) -> None:
                 badge = f"{rec.get('ai_match', 0)}% Match"
                 st.markdown(ui_components.book_card_html(rec, badge=badge), unsafe_allow_html=True)
                 if st.button("View", key=f"grid_view_{rec['google_id']}", width="stretch"):
-                    ui_components.open_book_popup(rec, profile, more_like_this=_more_like_this, add_label="💜 Add to Wishlist")
+                    ui_components.open_book_popup(rec, profile, more_like_this=_more_like_this)
 
 
 st.markdown('<div class="reco-header-title">✨ Recommendations</div>', unsafe_allow_html=True)

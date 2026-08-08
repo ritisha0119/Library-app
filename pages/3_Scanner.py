@@ -525,7 +525,7 @@ if st.session_state.get("scan_results"):
                                 key=f"scan_add_btn_{i}_{m['google_id']}",
                                 width="stretch", disabled=already_added,
                             ):
-                                _, created = library.add_book(m, status="want_to_read")
+                                _, created = library.add_book(m, status="read")
                                 added_ids.add(m["google_id"])
                                 if created:
                                     st.toast(f"Added \"{m['title']}\" to your library!")

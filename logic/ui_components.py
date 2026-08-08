@@ -188,9 +188,7 @@ def action_controls(
     and inside open_book_popup. `more_like_this`, when passed, wires up the
     "More Like This" action -- only the Recommendations page has a session
     batch to expand, so it's the only caller that passes one. `add_label`
-    lets a caller relabel the add action (e.g. Recommendations uses "Add to
-    Wishlist" since library.add_book's default status="want_to_read" already
-    *is* the wishlist -- same call, clearer copy for that context)."""
+    lets a caller relabel the add action for context."""
     already_owned = library.is_in_library(rec["title"], rec["author"])
 
     cols = st.columns(3)
@@ -198,7 +196,7 @@ def action_controls(
         if already_owned:
             st.button("✓ In Library", key=f"{key_prefix}_add", disabled=True, width="stretch")
         elif st.button(add_label, key=f"{key_prefix}_add", width="stretch"):
-            library.add_book(rec, status="want_to_read")
+            library.add_book(rec, status="read")
             st.toast(f"Added \"{rec['title']}\" to your library!")
             st.rerun()
     with cols[1]:
@@ -325,7 +323,7 @@ def _render_inline_add_card(r: dict, key_prefix: str) -> None:
     if already_owned:
         st.button("✓ In Library", key=f"{key_prefix}_sr_{r['google_id']}", disabled=True, width="stretch")
     elif st.button("+ Add to Library", key=f"{key_prefix}_sr_{r['google_id']}", width="stretch"):
-        library.add_book(r, status="want_to_read")
+        library.add_book(r, status="read")
         st.toast(f"Added \"{r['title']}\" to your library!")
         st.rerun()
 

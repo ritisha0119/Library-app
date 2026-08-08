@@ -43,7 +43,7 @@ def set_status(book_id: str, status: str) -> dict | None:
     return update_book(book_id, status=status)
 
 
-def add_book(book_data: dict, status: str = "want_to_read"):
+def add_book(book_data: dict, status: str = "read"):
     """Adds a book to the library. Returns (book, created) — created is False
     if a duplicate already exists. Dedup prefers matching on the originating
     source id (Google Books id / local-DB id, when the caller has one) since
