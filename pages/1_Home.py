@@ -241,6 +241,15 @@ div[data-testid="stTextInput"] input:focus {{
 }}
 .home-stat-seg:first-child {{ border-left: none; }}
 .home-stat-seg:hover {{ background: {ACCENT_GLOW_06}; }}
+
+/* Narrow (phone) viewports: 4 segments at their natural width don't fit
+   the screen, and with overflow:hidden above they were silently clipped
+   with no way to reach them. Let this one row scroll horizontally instead
+   -- desktop is untouched since this only applies under 640px. */
+@media (max-width: 640px) {{
+    .home-stats-bar {{ overflow-x: auto; -webkit-overflow-scrolling: touch; }}
+    .home-stat-seg {{ flex: 0 0 auto; min-width: 150px; }}
+}}
 .home-stat-badge {{
     width: 40px;
     height: 40px;
