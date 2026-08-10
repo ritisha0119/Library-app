@@ -432,8 +432,68 @@ html body [data-testid="stChatInputTextArea"]::placeholder {{
     font-weight: 600;
     margin-top: 8px;
 }}
+
+/* ---- Account chip + Log Out, directly below the nav (above the tagline)
+   -- see render_sidebar_account()'s docstring. ---- */
+.loreq-sidebar-account {{
+    display: flex; align-items: center; gap: 8px;
+    margin: 6px 18px 0 18px; padding: 8px 12px;
+    border-radius: 12px;
+    background: {p['CARD2']};
+    border: 1px solid {p['BORDER']};
+}}
+.loreq-sidebar-account-avatar {{
+    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+    background: linear-gradient(135deg, {p['ACCENT']} 0%, {p['ACCENT_DEEP']} 100%);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700; font-size: 0.75rem;
+}}
+.loreq-sidebar-account-email {{
+    color: {p['TEXT_SOFT']}; font-size: 0.75rem;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}}
+div[data-testid="stSidebar"] .st-key-loreq_logout_btn button {{
+    background: transparent !important;
+    border: 1px solid {p['BORDER']} !important;
+    color: {p['TEXT_SOFT']} !important;
+    font-size: 0.72rem !important;
+    font-weight: 600 !important;
+    padding: 0.2rem 0.6rem !important;
+    border-radius: 8px !important;
+    margin: 6px 18px 0 18px !important;
+    width: calc(100% - 36px) !important;
+}}
+div[data-testid="stSidebar"] .st-key-loreq_logout_btn button:hover {{
+    border-color: {p['ACCENT']} !important;
+    color: {p['ACCENT']} !important;
+}}
 </style>
 """
+
+
+def render_sidebar_account(email: str) -> None:
+    """Small email chip + Log Out button, appended to st.sidebar directly
+    below the nav and above the tagline/quote block (see app.py's call
+    order). Purely additive, same append pattern as render_sidebar_extras()."""
+    import html as html_lib
+
+    import streamlit as st
+
+    from logic import auth
+
+    safe_email = html_lib.escape(email or "")
+    initial = html_lib.escape((email or "?")[0].upper())
+    with st.sidebar:
+        st.markdown(
+            '<div class="loreq-sidebar-account">'
+            f'<div class="loreq-sidebar-account-avatar">{initial}</div>'
+            f'<div class="loreq-sidebar-account-email">{safe_email}</div>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        if st.button("Log Out", key="loreq_logout_btn"):
+            auth.log_out()
+            st.rerun()
 
 
 def render_sidebar_extras() -> None:
