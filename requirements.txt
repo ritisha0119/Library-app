@@ -5,3 +5,4 @@ pytesseract
 groq
 python-dotenv
 pip-system-certs
+supabase

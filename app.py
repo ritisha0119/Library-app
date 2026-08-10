@@ -8,9 +8,20 @@ try:
 except Exception:
     pass
 
-from logic import dashboard, library, onboarding, storage, theme
+from logic import auth, auth_ui, dashboard, library, onboarding, storage, theme
 
 library.migrate_wishlist_once()  # one-time; no-op after the first boot post-upgrade
+
+user = auth.get_current_user()
+if user is None:
+    st.set_page_config(
+        page_title="LoreQ AI",
+        page_icon="📚",
+        layout="centered",
+        initial_sidebar_state="collapsed",
+    )
+    auth_ui.render()
+    st.stop()
 
 profile = storage.load_profile()
 
@@ -37,6 +48,7 @@ if onboarding_active:
 else:
     st.markdown(theme.sidebar_css(), unsafe_allow_html=True)
     theme.sidebar_logo()
+    theme.render_sidebar_account(user["email"])
     theme.render_sidebar_extras()
     st.navigation([
         st.Page("pages/1_Home.py", title="Home", icon="🏠", default=True),
