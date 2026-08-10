@@ -272,6 +272,22 @@ def sidebar_css() -> str:
     border-right: 1px solid {p['BORDER']};
     overflow: hidden;
 }}
+
+/* Phone-width screens: Streamlit's own default sidebar width (a fixed
+   300px, set via inline style) eats ~83% of a ~360px-wide phone viewport,
+   leaving almost nothing for the page behind/beside it and truncating every
+   nav label to a few letters + "...". Overriding it (needs !important to
+   beat that inline style) to a viewport-relative width fixes both: nav
+   labels get roughly the same absolute room to render fully, and there's a
+   visible sliver of the page showing past the sidebar's edge as a hint
+   there's more to see once it's collapsed. */
+@media (max-width: 640px) {{
+    [data-testid="stSidebar"] {{
+        width: min(72vw, 280px) !important;
+        min-width: min(72vw, 280px) !important;
+        max-width: min(72vw, 280px) !important;
+    }}
+}}
 [data-testid="stSidebarHeader"] {{ padding-top: 6px; }}
 [data-testid="stSidebarCollapseButton"] button {{
     background: {p['CARD2']} !important; border: 1px solid {accent_rgba(0.3, p)} !important;
