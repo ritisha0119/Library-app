@@ -5,17 +5,17 @@ quiz, Reading DNA, library, wishlist, reading history, current reading goal)
 -> source candidates from LoreQ's local master database (database/books.json
 + database/shards/*.json, 257K+ books) using cheap already-indexed signals
 (favorite-book/favorite authors affinity + popularity) -> enrich only that
-shortlist (logic/enrichment.py, cached permanently per book, one OpenRouter
+shortlist (logic/enrichment.py, cached permanently per book, one Groq
 call ever per book) -> score every candidate into an "AI Match %" -> sample
 variety from the top-scoring shortlist -> cache the merged result for 24
 hours (or until the library/quiz/wishlist/dislikes change, or a manual
 refresh).
 
-Neither Groq nor OpenRouter is ever asked "what should I recommend" -- book
-*selection* is a deterministic local search + scoring formula. The AI layer
-only classifies individual books once each (logic/enrichment.py, permanently
-cached) and writes prose (the popup description fallback below, still Groq --
-a separate, lower-stakes usage from enrichment). Google Books/Open
+Groq is never asked "what should I recommend" -- book *selection* is a
+deterministic local search + scoring formula. The AI layer only classifies
+individual books once each (logic/enrichment.py, permanently cached) and
+writes prose (the popup description fallback below, a separate,
+lower-stakes usage from enrichment). Google Books/Open
 Library/Wikipedia are similarly never used for *discovery* here, only to
 fill in metadata (covers via logic/cover_cache.py, descriptions via
 get_book_summary below) for books the local scoring already selected.
@@ -37,7 +37,7 @@ import streamlit as st
 from dotenv import load_dotenv
 from groq import Groq
 
-from logic import ai_client, book_db, enrichment, open_library, storage, taste_profile, taxonomy, wikipedia
+from logic import book_db, enrichment, open_library, storage, taste_profile, taxonomy, wikipedia
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -71,12 +71,12 @@ _READING_LEVEL_TO_DIFFICULTY = {
 
 def is_configured() -> bool:
     """Whether the recommendation pipeline itself can run -- gated on
-    OpenRouter now that enrichment (the actual blocking dependency for
-    real genre/mood/theme data) uses it, not Groq. Groq is still used
-    separately by _ai_fallback_summary below (the popup blurb's last
-    resort), which degrades to an empty string on its own if unavailable
-    -- it never blocks the whole page."""
-    return ai_client.is_configured()
+    enrichment (the actual blocking dependency for real genre/mood/theme
+    data, now backed by Groq -- see logic/enrichment.py). The
+    _ai_fallback_summary below (the popup blurb's last resort) uses Groq
+    too, but degrades to an empty string on its own if unavailable -- it
+    never blocks the whole page, so isn't part of this gate."""
+    return enrichment.is_configured()
 
 
 def _client():

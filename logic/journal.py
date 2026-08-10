@@ -2,10 +2,13 @@
 insight per entry, and the once-only "Reading Capsule" generated when a book
 is finished.
 
-Uses OpenRouter directly (same `requests`-based JSON-mode pattern as
-logic/music_moods.py) -- no new dependency. AI calls are never automatic on
-save: an entry always saves instantly, and insight generation only happens
-when the user explicitly asks for it (see generate_and_save_insight).
+Uses Groq (same SDK pattern as logic/music_moods.py). Previously used
+OpenRouter directly, but that account has never had credits and every call
+402'd ("Insufficient credits") -- migrated to Groq, already used elsewhere
+in the app (recommendation engine, enrichment, Companion, LQMusic) with no
+separate billing setup needed. AI calls are never automatic on save: an
+entry always saves instantly, and insight generation only happens when the
+user explicitly asks for it (see generate_and_save_insight).
 """
 
 import json
@@ -14,15 +17,14 @@ import re
 import uuid
 from datetime import date
 
-import requests
+import groq
 from dotenv import load_dotenv
 
 from logic import book_db, enrichment, storage
 
 load_dotenv()
 
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-MODEL = "openai/gpt-4o-mini"
+MODEL = "llama-3.3-70b-versatile"
 
 _last_error = None
 
@@ -32,7 +34,7 @@ def get_last_error():
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("OPENROUTER_API_KEY"))
+    return bool(os.environ.get("GROQ_API_KEY"))
 
 
 def _extract_json_object(text: str) -> str:
@@ -41,49 +43,47 @@ def _extract_json_object(text: str) -> str:
     return match.group(0) if match else text
 
 
-def _call_openrouter(prompt: str, temperature: float, max_tokens: int, json_mode: bool = False):
+def _call_groq(prompt: str, temperature: float, max_tokens: int, json_mode: bool = False):
     """Returns the raw text (or parsed dict if json_mode) from the model, or
     None (with `_last_error` set) on any failure. Never raises."""
     global _last_error
     _last_error = None
 
-    api_key = os.environ.get("OPENROUTER_API_KEY")
+    api_key = os.environ.get("GROQ_API_KEY")
     if not api_key:
-        _last_error = "Add OPENROUTER_API_KEY to .env to generate AI insights."
+        _last_error = "Add GROQ_API_KEY to .env to generate AI insights."
         return None
 
-    payload = {
+    kwargs = {
         "model": MODEL, "temperature": temperature, "max_tokens": max_tokens,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [{"role": "user", "content": prompt}], "timeout": 30,
     }
     if json_mode:
-        payload["response_format"] = {"type": "json_object"}
+        kwargs["response_format"] = {"type": "json_object"}
 
     try:
-        resp = requests.post(
-            OPENROUTER_URL,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json=payload, timeout=30,
-        )
-    except requests.RequestException as exc:
-        _last_error = f"Couldn't reach OpenRouter: {exc}"
+        resp = groq.Groq(api_key=api_key).chat.completions.create(**kwargs)
+    except groq.RateLimitError:
+        _last_error = "Groq's rate limit was hit. Try again in a moment."
         return None
-
-    if resp.status_code == 429:
-        _last_error = "OpenRouter's rate limit was hit. Try again in a moment."
+    except groq.APIStatusError as exc:
+        _last_error = f"Groq request failed ({exc.status_code}): {exc.message}"
         return None
-    if resp.status_code != 200:
-        try:
-            message = resp.json().get("error", {}).get("message", resp.text[:200])
-        except ValueError:
-            message = resp.text[:200]
-        _last_error = f"OpenRouter request failed ({resp.status_code}): {message}"
+    except groq.APIConnectionError as exc:
+        _last_error = f"Couldn't reach Groq: {exc}"
+        return None
+    except Exception as exc:
+        # Catches errors below the SDK's own exception hierarchy -- e.g. a
+        # PermissionError surfacing from the local network/security stack
+        # (antivirus HTTPS interception, VPN, etc.) during the TLS handshake,
+        # which groq.APIConnectionError does not wrap.
+        _last_error = f"Couldn't reach Groq: {exc}"
         return None
 
     try:
-        content = resp.json()["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, ValueError) as exc:
-        _last_error = f"OpenRouter returned an unexpected response: {exc}"
+        content = resp.choices[0].message.content
+    except (KeyError, IndexError, AttributeError) as exc:
+        _last_error = f"Groq returned an unexpected response: {exc}"
         return None
 
     if not json_mode:
@@ -91,7 +91,7 @@ def _call_openrouter(prompt: str, temperature: float, max_tokens: int, json_mode
     try:
         return json.loads(_extract_json_object(content))
     except ValueError as exc:
-        _last_error = f"OpenRouter returned malformed JSON: {exc}"
+        _last_error = f"Groq returned malformed JSON: {exc}"
         return None
 
 
@@ -199,7 +199,7 @@ def generate_insight(reflection_text: str, book_title: str) -> str:
     if not is_configured() or not reflection_text.strip():
         return ""
     prompt = INSIGHT_PROMPT.format(book_title=book_title or "this book", reflection_text=reflection_text[:800])
-    text = _call_openrouter(prompt, temperature=0.5, max_tokens=60)
+    text = _call_groq(prompt, temperature=0.5, max_tokens=60)
     return (text or "").strip().strip('"')
 
 
@@ -276,7 +276,7 @@ def generate_capsule_insights(book_title: str, reflections_chronological: list) 
         return fallback
     reflections_text = "\n".join(f"- {r[:300]}" for r in reflections_chronological[:30])
     prompt = CAPSULE_PROMPT.format(book_title=book_title, reflections=reflections_text)
-    parsed = _call_openrouter(prompt, temperature=0.6, max_tokens=300, json_mode=True)
+    parsed = _call_groq(prompt, temperature=0.6, max_tokens=300, json_mode=True)
     if not isinstance(parsed, dict):
         return fallback
     return {**fallback, **parsed}

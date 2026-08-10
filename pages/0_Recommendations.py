@@ -245,8 +245,8 @@ st.markdown(
 
 if not recommendation_engine.is_configured():
     st.warning(
-        "No OpenRouter API key found — add `OPENROUTER_API_KEY` to your `.env` file to generate "
-        "personalized recommendations (enrichment now runs on OpenRouter)."
+        "No Groq API key found — add `GROQ_API_KEY` to your `.env` file to generate "
+        "personalized recommendations (book enrichment runs on Groq)."
     )
 else:
     current_fp = recommendation_engine.compute_fingerprint()

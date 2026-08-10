@@ -1,57 +1,51 @@
 """LoreQ's on-demand metadata enrichment pipeline.
 
 Enriches a single master-database book (moods, themes, tropes, pacing, etc.)
-via a local Ollama model the first time it's asked for, then caches the
-result permanently to database/enriched/<book_id>.json so it's never sent to
-the model again. Does NOT bulk-enrich the ~257K-book master database --
-only whichever books the caller actually requests via get_enriched_book()
-(see database/enrich_remaining.py for the separate, explicit opt-in batch
-job that gradually works through the rest of the catalog in the background).
+via Groq the first time it's asked for, then caches the result permanently
+to database/enriched/<book_id>.json so it's never sent to the model again.
+Does NOT bulk-enrich the ~257K-book master database -- only whichever books
+the caller actually requests via get_enriched_book() (see
+database/enrich_remaining.py for the separate, explicit opt-in batch job
+that gradually works through the rest of the catalog in the background).
 
-Migrated from Gemini to a local Ollama instance (qwen3:8b) -- runs fully
-offline, no API key, no quota. Only this file's provider call changed; the
-cache format, schema, and every public function signature
-(get_enriched_book, get_or_enrich_by_metadata, resolve_favorite_books) are
-unchanged, so logic/chatbot.py, logic/journal.py, and
-logic/recommendation_engine.py all keep working without modification.
-
-Confirmed live: this is CPU-bound local inference, not GPU-accelerated --
-roughly 10s per output token measured on this machine, so a single 12-field
-enrichment response can take several minutes. There is no rate limit to
-retry around (unlike the OpenRouter/Gemini providers this replaced); a
-failure here is almost always Ollama not running or a genuinely slow
-response, not something a short backoff fixes, so retries are limited and
-mostly guard against transient connection blips.
+Migrated from a local Ollama instance to Groq -- Ollama required a model
+server running on the SAME machine as the app (localhost:11434), which
+works fine in local dev but can never be reached from Streamlit Cloud's
+hosted container, silently degrading every enrichment-dependent feature
+(Recommendations' genre/mood matching, Companion's book context, Journal's
+favorite-book resolution) to empty tags in production. Groq is already used
+elsewhere in the app (Companion, LQMusic, Journal) with no separate billing
+setup. Only this file's provider call changed; the cache format, schema,
+and every public function signature (get_enriched_book,
+get_or_enrich_by_metadata, resolve_favorite_books) are unchanged, so
+logic/chatbot.py, logic/journal.py, and logic/recommendation_engine.py all
+keep working without modification.
 """
 
 import json
 import logging
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import datetime
 from pathlib import Path
 
-import requests
+import groq
+from dotenv import load_dotenv
 
 from logic import book_db
 
+load_dotenv()
 logger = logging.getLogger(__name__)
 
 DATABASE_DIR = Path(__file__).resolve().parent.parent / "database"
 ENRICHED_DIR = DATABASE_DIR / "enriched"
 ENRICHED_DIR.mkdir(parents=True, exist_ok=True)
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
-MODEL = "qwen3:8b"
-_OLLAMA_TIMEOUT_SECONDS = 3600  # confirmed live: this machine runs the model
-# on CPU only (size_vram: 0 in `ollama ps`, no GPU detected), measured at
-# roughly 10s per output token -- a single 12-field enrichment response can
-# take 30-70+ minutes. This is a hardware ceiling, not a code bug.
-_OLLAMA_NUM_PREDICT = 800  # safety ceiling on output length, not a tight
-# budget -- unlike the Gemini provider this replaced, no hidden "thinking"
-# tokens were observed eating into this, so it's just a runaway-generation
-# guard, not a truncation risk in normal operation.
+MODEL = "llama-3.3-70b-versatile"
+_GROQ_TIMEOUT_SECONDS = 30
+_GROQ_MAX_TOKENS = 800
 
 PACING_OPTIONS = {"slow", "moderate", "fast"}
 DIFFICULTY_OPTIONS = {"easy", "moderate", "challenging"}
@@ -93,9 +87,7 @@ Respond with ONLY valid JSON in this exact shape, nothing else, no markdown fenc
 }}
 """
 
-_MAX_RATE_LIMIT_RETRIES = 1  # not a rate-limit provider anymore -- this only
-# guards against a transient connection blip, not something worth retrying
-# many times against a compute-bound local model (retrying slow == still slow).
+_MAX_RATE_LIMIT_RETRIES = 1
 _RETRY_DELAY_SECONDS = 3.0
 
 # Per-process, in-memory only -- a book whose enrichment call failed is not
@@ -107,50 +99,41 @@ _NEGATIVE_CACHE_TTL_SECONDS = 300
 
 
 def is_configured() -> bool:
-    """Whether the local Ollama server is actually reachable right now --
-    there's no API key for a local provider, so this is a real connectivity
-    check instead."""
-    try:
-        resp = requests.get("http://localhost:11434/api/tags", timeout=3)
-        return resp.status_code == 200
-    except requests.RequestException:
-        return False
+    return bool(os.environ.get("GROQ_API_KEY"))
 
 
-def _call_ollama(prompt: str, temperature: float):
+def _call_groq(prompt: str, temperature: float):
     """Returns (parsed_dict_or_None, error_or_None, is_retryable). Never
     raises -- same never-fail contract the rest of this app's AI calls use."""
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        return None, "Add GROQ_API_KEY to .env to generate book enrichment.", False
+
     try:
-        resp = requests.post(
-            OLLAMA_URL,
-            json={
-                "model": MODEL, "prompt": prompt, "stream": False, "format": "json",
-                "options": {"temperature": temperature, "num_predict": _OLLAMA_NUM_PREDICT},
-            },
-            timeout=_OLLAMA_TIMEOUT_SECONDS,
+        resp = groq.Groq(api_key=api_key).chat.completions.create(
+            model=MODEL, temperature=temperature, max_tokens=_GROQ_MAX_TOKENS,
+            response_format={"type": "json_object"},
+            messages=[{"role": "user", "content": prompt}], timeout=_GROQ_TIMEOUT_SECONDS,
         )
-    except requests.ConnectionError:
-        return None, "Couldn't reach Ollama at localhost:11434 -- is `ollama serve` running?", True
-    except requests.Timeout:
-        return None, f"Ollama request timed out after {_OLLAMA_TIMEOUT_SECONDS}s.", False
-    except requests.RequestException as exc:
-        return None, f"Couldn't reach Ollama: {exc}", True
-
-    if resp.status_code != 200:
-        return None, f"Ollama request failed ({resp.status_code}): {resp.text[:200]}", False
+    except groq.RateLimitError:
+        return None, "Groq's rate limit was hit.", True
+    except groq.APIStatusError as exc:
+        return None, f"Groq request failed ({exc.status_code}): {exc.message}", False
+    except groq.APIConnectionError as exc:
+        return None, f"Couldn't reach Groq: {exc}", True
+    except Exception as exc:
+        return None, f"Couldn't reach Groq: {exc}", True
 
     try:
-        data = resp.json()
-    except ValueError as exc:
-        return None, f"Ollama returned a malformed response envelope: {exc}", False
-
-    text = (data.get("response") or "").strip()
+        text = (resp.choices[0].message.content or "").strip()
+    except (KeyError, IndexError, AttributeError) as exc:
+        return None, f"Groq returned an unexpected response: {exc}", False
     if not text:
-        return None, "Ollama returned an empty response.", True
+        return None, "Groq returned an empty response.", True
     try:
         return json.loads(text), None, None
     except ValueError as exc:
-        return None, f"Ollama returned malformed JSON: {exc}", False
+        return None, f"Groq returned malformed JSON: {exc}", False
 
 
 def get_book_by_id(book_id: str) -> dict | None:
@@ -218,13 +201,12 @@ def _validate(parsed: dict) -> dict:
 
 
 def _generate_enrichment(book: dict) -> dict | None:
-    """Calls the local Ollama model for this book. Returns None if Ollama
-    isn't reachable, the request fails, or the response isn't valid JSON.
-    Retries a transient connection blip once; a slow-but-working response
-    is not something a retry helps with (see module docstring)."""
+    """Calls Groq for this book. Returns None if no API key is configured,
+    the request fails, or the response isn't valid JSON. Retries a
+    transient connection blip once."""
     if not is_configured():
         logger.warning(
-            "enrichment skipped for %r by %r: Ollama not reachable at localhost:11434",
+            "enrichment skipped for %r by %r: GROQ_API_KEY not configured",
             book.get("title"), book.get("author"),
         )
         return None
@@ -242,7 +224,7 @@ def _generate_enrichment(book: dict) -> dict | None:
 
     parsed = None
     for attempt in range(_MAX_RATE_LIMIT_RETRIES + 1):
-        parsed, error, is_retryable = _call_ollama(prompt, temperature=0.4)
+        parsed, error, is_retryable = _call_groq(prompt, temperature=0.4)
         if parsed is not None:
             break
         if is_retryable and attempt < _MAX_RATE_LIMIT_RETRIES:
@@ -339,19 +321,15 @@ def resolve_favorite_books(favorite_books: list, timeout: int = 8) -> list:
     ~3-10 books); a book that can't be resolved within `timeout` is
     skipped and logged, never blocks onboarding.
 
-    8s matches the old OpenRouter/Gemini providers' real-API-call latency,
-    enough for fast local cache hits to resolve. It is NOT enough for a
-    *newly generated* enrichment on this machine's measured Ollama
-    throughput (CPU-only, ~10s/output-token, 30-70+ minutes for one
-    uncached book) -- that's fine, this timeout-and-skip design is exactly
-    the safety valve meant for a slow/unavailable provider, so onboarding
-    still completes normally with those books simply left unresolved
-    (recommendation scoring already degrades gracefully when
-    favorite_books_enriched is empty). Newly added books not yet in the
-    local DB will still pick up real enrichment later via Phase 2
+    8s comfortably covers Groq's real-API-call latency for a handful of
+    concurrent books, not just cache hits -- but the timeout-and-skip design
+    stays regardless, as a safety valve for a slow network or a provider
+    outage, so onboarding always completes normally even if some books are
+    left unresolved (recommendation scoring already degrades gracefully
+    when favorite_books_enriched is empty). Newly added books not yet in
+    the local DB will still pick up real enrichment later via Phase 2
     (recommendation candidate pools) or Phase 4
-    (database/enrich_remaining.py) once Ollama has had time to process
-    them in the background.
+    (database/enrich_remaining.py).
 
     CRITICAL: does NOT use `with ThreadPoolExecutor(...) as executor`.
     That context manager's __exit__ calls shutdown(wait=True), which
