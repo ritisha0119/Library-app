@@ -8,48 +8,9 @@ try:
 except Exception:
     pass
 
-from logic import auth, auth_ui, dashboard, library, onboarding, storage, theme
+from logic import dashboard, library, onboarding, storage, theme
 
 library.migrate_wishlist_once()  # one-time; no-op after the first boot post-upgrade
-
-# get_current_user() (below) uses the cookie-based remember-me session (see
-# logic/auth.py) on every single call, and it's called many times per page
-# (once per storage read/write) -- each call to the cookie library renders
-# its own instance of the underlying custom Streamlit component, an iframe
-# that reserves default height even though it's headless/data-only and never
-# meant to be visible. Uncollapsed, these were stacking into a large blank
-# gap at the top of every page (confirmed via live DOM inspection: several
-# ~26px iframes stacked before any real page content). This is the only
-# custom component anywhere in this app (confirmed via repo-wide grep), so
-# it's safe to collapse every instance unconditionally. Injected here,
-# before the auth gate runs, so it's in effect for the auth screen,
-# onboarding, and the main app alike -- not just pages that call
-# theme.sidebar_css(). Also collapses this rule's own CSS-only wrapper via
-# the same pattern, so this injection doesn't add back a smaller version of
-# the problem it's fixing.
-st.markdown(
-    """
-    <style>
-    div[data-testid="stElementContainer"]:has(> div > iframe[data-testid="stCustomComponentV1"]),
-    div[data-testid="stElementContainer"]:has(> div > style:only-child) {
-        height: 0 !important; min-height: 0 !important; margin: 0 !important;
-        padding: 0 !important; overflow: hidden !important; border: none !important;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-user = auth.get_current_user()
-if user is None:
-    st.set_page_config(
-        page_title="LoreQ AI",
-        page_icon="📚",
-        layout="centered",
-        initial_sidebar_state="collapsed",
-    )
-    auth_ui.render()
-    st.stop()
 
 profile = storage.load_profile()
 
@@ -76,7 +37,6 @@ if onboarding_active:
 else:
     st.markdown(theme.sidebar_css(), unsafe_allow_html=True)
     theme.sidebar_logo()
-    theme.render_sidebar_account(user["email"])
     theme.render_sidebar_extras()
     st.navigation([
         st.Page("pages/1_Home.py", title="Home", icon="🏠", default=True),
