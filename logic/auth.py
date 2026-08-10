@@ -17,20 +17,74 @@ tokens are re-applied via set_session() every time -- get_current_user()
 does this on every call, which also transparently refreshes a near-expired
 access token.
 
-A hard browser refresh or a new tab starts a brand-new (empty)
-st.session_state, so the user is prompted to log in again -- this is
-deliberate, not a bug: their data is untouched in Postgres and reappears on
-the next successful login. A "remember me" cookie across a fresh browser
-session is out of scope.
+st.session_state alone can't survive a hard browser refresh or reopening the
+app in a new tab -- it's wiped and rebuilt empty every time. To keep a user
+signed in across those (only logging them out after real inactivity), the
+refresh/access tokens plus a last-activity timestamp are also written to a
+browser cookie (logic/auth.py owns this, not st.session_state) via
+streamlit-cookies-controller. On a fresh reload with no session_state
+tokens, get_current_user() falls back to that cookie: if it's there and
+last_activity is within _INACTIVITY_LIMIT, the tokens are restored into
+session_state and verified with Supabase exactly like any other session; if
+it's missing, unparseable, or stale, the user is treated as logged out and
+the cookie is removed. Every successful get_current_user() call refreshes
+the cookie's last_activity, so the window slides forward on actual use
+instead of expiring a fixed N days after the original login.
+
+The cookie is plain (JS-readable) storage, the same tradeoff Supabase's own
+browser SDKs make with localStorage for this exact purpose -- not a new
+risk class introduced here.
 """
 
+import time
+from datetime import datetime, timedelta, timezone
+
 import streamlit as st
+from streamlit_cookies_controller import CookieController
 from supabase import Client, create_client
 from supabase_auth.errors import AuthApiError
 
 _CLIENT_KEY = "sb_client"
 _ACCESS_TOKEN_KEY = "sb_access_token"
 _REFRESH_TOKEN_KEY = "sb_refresh_token"
+
+_COOKIE_KEY = "loreq_cookies"  # streamlit-cookies-controller's own session_state cache key
+_SESSION_COOKIE_NAME = "loreq_session"
+_INACTIVITY_LIMIT = timedelta(days=3)
+_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30  # 30-day outer bound; _INACTIVITY_LIMIT is the real cutoff
+
+
+def _cookies() -> CookieController:
+    """CookieController does its own session_state-backed caching per `key`
+    (see its source) -- cheap to construct repeatedly within a rerun."""
+    return CookieController(key=_COOKIE_KEY)
+
+
+def _forget_cookie() -> None:
+    """Clears the remember-me cookie. Deliberately uses .set(..., max_age=0)
+    rather than .remove() -- .remove() showed the same underlying problem
+    this works around (see below), so .set() was kept since it's the same
+    call CookieController already proves reliable for writing the cookie in
+    the first place.
+
+    The sleep is load-bearing, confirmed by direct testing: CookieController
+    writes a cookie by re-rendering its custom component with new props: the
+    Python call returns immediately (updating only its own in-process
+    cache), but the browser only actually calls document.cookie once that
+    component's frontend processes the new props, which happens on the next
+    paint tick -- inherently asynchronous relative to the Python call.
+    log_out() (this function's only caller today) is immediately followed by
+    st.rerun(), which tears down the current render tree right away; without
+    a pause here, that teardown consistently wins the race and the browser
+    never applies the write, leaving the OLD cookie (with a still-valid
+    session) sitting in the browser even though Python-side state was
+    cleared. A page reload after that would silently log the user back in
+    via the stale cookie -- the exact opposite of what logging out should
+    do. Any caller relying on a cookie write actually reaching the browser
+    before doing something disruptive (a rerun, a redirect) needs the same
+    protection; this is not logout-specific."""
+    _cookies().set(_SESSION_COOKIE_NAME, "", max_age=0)
+    time.sleep(0.6)
 
 
 def _session_client() -> Client:
@@ -50,12 +104,68 @@ def get_client() -> Client:
     return _session_client()
 
 
+def _restore_from_cookie() -> bool:
+    """Only called when st.session_state has no tokens (fresh reload/new
+    tab/reopened app). Populates st.session_state from the remember-me
+    cookie and returns True if it exists and is within the inactivity
+    window; otherwise removes any stale/malformed cookie and returns False.
+    The tokens it restores still get verified with Supabase by the normal
+    get_current_user() flow right after this returns -- this function only
+    decides whether that's worth attempting.
+
+    streamlit-cookies-controller auto-detects JSON-shaped cookie values and
+    hands them back as an already-parsed dict (confirmed by direct testing,
+    not documented) -- NOT a string, so this must not (and does not) run
+    json.loads() on it. _remember_session() below stores a plain dict for
+    the same reason: passing a pre-json.dumps()'d string would make .set()
+    write a double-encoded value that .get() then hands back as a dict
+    whose only key is the whole JSON string, breaking the round trip."""
+    data = _cookies().get(_SESSION_COOKIE_NAME)
+    if not data:
+        return False
+    try:
+        last_activity = datetime.fromisoformat(data["last_activity"])
+        if datetime.now(timezone.utc) - last_activity > _INACTIVITY_LIMIT:
+            _forget_cookie()
+            return False
+        st.session_state[_ACCESS_TOKEN_KEY] = data["access_token"]
+        st.session_state[_REFRESH_TOKEN_KEY] = data["refresh_token"]
+        return True
+    except Exception:
+        try:
+            _forget_cookie()
+        except Exception:
+            pass
+        return False
+
+
+def _remember_session(session) -> None:
+    """Writes/refreshes the remember-me cookie -- called on login/signup
+    and on every successful get_current_user(), so the 3-day inactivity
+    window slides forward on activity rather than expiring a fixed 3 days
+    after the original login. Stores a plain dict, not a JSON string -- see
+    _restore_from_cookie()'s docstring."""
+    _cookies().set(
+        _SESSION_COOKIE_NAME,
+        {
+            "access_token": session.access_token,
+            "refresh_token": session.refresh_token,
+            "last_activity": datetime.now(timezone.utc).isoformat(),
+        },
+        max_age=_COOKIE_MAX_AGE_SECONDS,
+    )
+
+
 def get_current_user() -> dict | None:
     """Returns {"id": ..., "email": ...} for the currently authenticated
     user in this browser session, or None. Re-applies the saved tokens to
-    this rerun's client every time it's called -- see module docstring."""
+    this rerun's client every time it's called -- see module docstring.
+    Falls back to the remember-me cookie when session_state is empty
+    (fresh reload/new tab), so the user only has to log in again after
+    _INACTIVITY_LIMIT of not opening the app at all."""
     if _ACCESS_TOKEN_KEY not in st.session_state:
-        return None
+        if not _restore_from_cookie():
+            return None
     client = _session_client()
     try:
         result = client.auth.set_session(
@@ -70,6 +180,7 @@ def get_current_user() -> dict | None:
         return None
     st.session_state[_ACCESS_TOKEN_KEY] = session.access_token
     st.session_state[_REFRESH_TOKEN_KEY] = session.refresh_token
+    _remember_session(session)
     return {"id": session.user.id, "email": session.user.email}
 
 
@@ -117,9 +228,19 @@ def log_out() -> None:
 def _store_session(session) -> None:
     st.session_state[_ACCESS_TOKEN_KEY] = session.access_token
     st.session_state[_REFRESH_TOKEN_KEY] = session.refresh_token
+    _remember_session(session)
 
 
 def _clear_session() -> None:
+    # Best-effort: clear the remember-me cookie first, while this rerun's
+    # CookieController still has its real (already-fetched) cookie cache --
+    # constructing a fresh one after session_state.clear() below would see
+    # an empty cache. Never blocks logout/failure handling on this.
+    try:
+        _forget_cookie()
+    except Exception:
+        pass
+
     # Every other page in this app caches per-user data in st.session_state
     # too (Recommendations' recs_batch/recs_profile, onboarding's onb_step
     # and answers, etc.), each guarded by an `if "key" not in
