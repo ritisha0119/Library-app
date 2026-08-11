@@ -14,8 +14,23 @@ touches that dict.
 Streamlit reruns the whole script top-to-bottom on every interaction, so a
 freshly-constructed client starts each rerun logged out unless the saved
 tokens are re-applied via set_session() every time -- get_current_user()
-does this on every call, which also transparently refreshes a near-expired
-access token.
+does this, which also transparently refreshes a near-expired access token.
+
+set_session() is not free: confirmed by reading supabase_auth's client
+source, it makes a real network call every single time it's invoked --
+either client.auth.get_user() (token still valid) or a refresh call
+(token expired), never a purely-local check. get_current_user() is called
+by every single logic/storage.py load_X()/save_X() call (~50 call sites
+across the app), so without caching, one page render that reads/writes a
+handful of tables -- or one onboarding-quiz button click, which reruns the
+whole script and reloads the profile -- turned into that many redundant
+round trips to Supabase's auth server for a token that hadn't changed
+since the last call a moment earlier. Under concurrent multi-user load
+this compounded into the reported login/quiz hangs. Fixed by caching the
+verified user in st.session_state for _VERIFY_CACHE_TTL: still re-verifies
+often enough to catch a revoked session or refresh a token well before
+its ~1 hour expiry, but collapses many identical calls within that window
+into one real network call instead of one-per-call.
 
 st.session_state alone can't survive a hard browser refresh or reopening the
 app in a new tab -- it's wiped and rebuilt empty every time. To keep a user
@@ -47,6 +62,9 @@ from supabase_auth.errors import AuthApiError
 _CLIENT_KEY = "sb_client"
 _ACCESS_TOKEN_KEY = "sb_access_token"
 _REFRESH_TOKEN_KEY = "sb_refresh_token"
+_VERIFIED_USER_KEY = "sb_verified_user"
+_VERIFIED_AT_KEY = "sb_verified_at"
+_VERIFY_CACHE_TTL = timedelta(minutes=3)  # see module docstring
 
 _COOKIE_KEY = "loreq_cookies"  # streamlit-cookies-controller's own session_state cache key
 _SESSION_COOKIE_NAME = "loreq_session"
@@ -119,11 +137,21 @@ def _restore_from_cookie() -> bool:
     json.loads() on it. _remember_session() below stores a plain dict for
     the same reason: passing a pre-json.dumps()'d string would make .set()
     write a double-encoded value that .get() then hands back as a dict
-    whose only key is the whole JSON string, breaking the round trip."""
-    data = _cookies().get(_SESSION_COOKIE_NAME)
-    if not data:
-        return False
+    whose only key is the whole JSON string, breaking the round trip.
+
+    The whole body is one try/except, not just the parsing below --
+    confirmed via a live crash log that _cookies().get(...) itself can
+    raise (TypeError: argument of type 'NoneType' is not a container or
+    iterable, from inside streamlit_cookies_controller, when its internal
+    cache holds None instead of a dict on some fresh sessions). That
+    previously escaped uncaught, crashing the ENTIRE script run with a full
+    error page instead of just falling back to "not logged in" -- exactly
+    the kind of unhandled exception this function's own docstring already
+    promised never happens."""
     try:
+        data = _cookies().get(_SESSION_COOKIE_NAME)
+        if not data:
+            return False
         last_activity = datetime.fromisoformat(data["last_activity"])
         if datetime.now(timezone.utc) - last_activity > _INACTIVITY_LIMIT:
             _forget_cookie()
@@ -158,14 +186,27 @@ def _remember_session(session) -> None:
 
 def get_current_user() -> dict | None:
     """Returns {"id": ..., "email": ...} for the currently authenticated
-    user in this browser session, or None. Re-applies the saved tokens to
-    this rerun's client every time it's called -- see module docstring.
-    Falls back to the remember-me cookie when session_state is empty
-    (fresh reload/new tab), so the user only has to log in again after
-    _INACTIVITY_LIMIT of not opening the app at all."""
+    user in this browser session, or None. Falls back to the remember-me
+    cookie when session_state is empty (fresh reload/new tab), so the user
+    only has to log in again after _INACTIVITY_LIMIT of not opening the
+    app at all.
+
+    Re-verifies with Supabase (a real network call -- see module
+    docstring) at most once every _VERIFY_CACHE_TTL; calls within that
+    window return the cached result instead of re-hitting the network for
+    a token that hasn't changed. This is what every logic/storage.py
+    load_X()/save_X() call goes through, so this cache is what keeps a
+    single page render (or quiz button click) at one auth round trip
+    instead of one per storage call."""
     if _ACCESS_TOKEN_KEY not in st.session_state:
         if not _restore_from_cookie():
             return None
+
+    cached_user = st.session_state.get(_VERIFIED_USER_KEY)
+    verified_at = st.session_state.get(_VERIFIED_AT_KEY)
+    if cached_user and verified_at and datetime.now(timezone.utc) - verified_at < _VERIFY_CACHE_TTL:
+        return cached_user
+
     client = _session_client()
     try:
         result = client.auth.set_session(
@@ -181,7 +222,10 @@ def get_current_user() -> dict | None:
     st.session_state[_ACCESS_TOKEN_KEY] = session.access_token
     st.session_state[_REFRESH_TOKEN_KEY] = session.refresh_token
     _remember_session(session)
-    return {"id": session.user.id, "email": session.user.email}
+    user = {"id": session.user.id, "email": session.user.email}
+    st.session_state[_VERIFIED_USER_KEY] = user
+    st.session_state[_VERIFIED_AT_KEY] = datetime.now(timezone.utc)
+    return user
 
 
 def sign_up(email: str, password: str) -> tuple[bool, str]:
@@ -229,6 +273,12 @@ def _store_session(session) -> None:
     st.session_state[_ACCESS_TOKEN_KEY] = session.access_token
     st.session_state[_REFRESH_TOKEN_KEY] = session.refresh_token
     _remember_session(session)
+    # Pre-warms the get_current_user() verify cache with data already in
+    # hand from this sign_up()/log_in() response, so the rerun that
+    # immediately follows (auth_ui.py) doesn't pay yet another Supabase
+    # round trip a moment after this one to re-verify the same session.
+    st.session_state[_VERIFIED_USER_KEY] = {"id": session.user.id, "email": session.user.email}
+    st.session_state[_VERIFIED_AT_KEY] = datetime.now(timezone.utc)
     # Same race as _forget_cookie() (see its docstring), same fix: sign_up()
     # and log_in() -- this function's only two callers -- are immediately
     # followed by st.rerun() in auth_ui.py, which can tear down the page

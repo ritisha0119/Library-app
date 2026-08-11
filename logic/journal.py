@@ -18,6 +18,7 @@ import uuid
 from datetime import date
 
 import groq
+import streamlit as st
 from dotenv import load_dotenv
 
 from logic import book_db, enrichment, storage
@@ -26,11 +27,13 @@ load_dotenv()
 
 MODEL = "llama-3.3-70b-versatile"
 
-_last_error = None
+# st.session_state, not a module global -- see logic/book_api.py's
+# _LAST_ERROR_KEY comment for why.
+_LAST_ERROR_KEY = "journal_last_error"
 
 
 def get_last_error():
-    return _last_error
+    return st.session_state.get(_LAST_ERROR_KEY)
 
 
 def is_configured() -> bool:
@@ -46,12 +49,11 @@ def _extract_json_object(text: str) -> str:
 def _call_groq(prompt: str, temperature: float, max_tokens: int, json_mode: bool = False):
     """Returns the raw text (or parsed dict if json_mode) from the model, or
     None (with `_last_error` set) on any failure. Never raises."""
-    global _last_error
-    _last_error = None
+    st.session_state[_LAST_ERROR_KEY] = None
 
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key:
-        _last_error = "Add GROQ_API_KEY to .env to generate AI insights."
+        st.session_state[_LAST_ERROR_KEY] = "Add GROQ_API_KEY to .env to generate AI insights."
         return None
 
     kwargs = {
@@ -64,26 +66,26 @@ def _call_groq(prompt: str, temperature: float, max_tokens: int, json_mode: bool
     try:
         resp = groq.Groq(api_key=api_key).chat.completions.create(**kwargs)
     except groq.RateLimitError:
-        _last_error = "Groq's rate limit was hit. Try again in a moment."
+        st.session_state[_LAST_ERROR_KEY] = "Groq's rate limit was hit. Try again in a moment."
         return None
     except groq.APIStatusError as exc:
-        _last_error = f"Groq request failed ({exc.status_code}): {exc.message}"
+        st.session_state[_LAST_ERROR_KEY] = f"Groq request failed ({exc.status_code}): {exc.message}"
         return None
     except groq.APIConnectionError as exc:
-        _last_error = f"Couldn't reach Groq: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Couldn't reach Groq: {exc}"
         return None
     except Exception as exc:
         # Catches errors below the SDK's own exception hierarchy -- e.g. a
         # PermissionError surfacing from the local network/security stack
         # (antivirus HTTPS interception, VPN, etc.) during the TLS handshake,
         # which groq.APIConnectionError does not wrap.
-        _last_error = f"Couldn't reach Groq: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Couldn't reach Groq: {exc}"
         return None
 
     try:
         content = resp.choices[0].message.content
     except (KeyError, IndexError, AttributeError) as exc:
-        _last_error = f"Groq returned an unexpected response: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Groq returned an unexpected response: {exc}"
         return None
 
     if not json_mode:
@@ -91,7 +93,7 @@ def _call_groq(prompt: str, temperature: float, max_tokens: int, json_mode: bool
     try:
         return json.loads(_extract_json_object(content))
     except ValueError as exc:
-        _last_error = f"Groq returned malformed JSON: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Groq returned malformed JSON: {exc}"
         return None
 
 

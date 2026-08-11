@@ -7,19 +7,21 @@ these books have no Google/Open Library ratings.
 """
 
 import requests
+import streamlit as st
 
 SEARCH_URL = "https://gutendex.com/books/"
 
-_last_error = None
+# st.session_state, not a module global -- see logic/book_api.py's
+# _LAST_ERROR_KEY comment for why.
+_LAST_ERROR_KEY = "gutendex_last_error"
 
 
 def get_last_error():
-    return _last_error
+    return st.session_state.get(_LAST_ERROR_KEY)
 
 
 def search_books(query: str, max_results: int = 20):
-    global _last_error
-    _last_error = None
+    st.session_state[_LAST_ERROR_KEY] = None
 
     if not query or not query.strip():
         return []
@@ -29,10 +31,10 @@ def search_books(query: str, max_results: int = 20):
         resp.raise_for_status()
         data = resp.json()
     except requests.RequestException as exc:
-        _last_error = f"Couldn't reach Gutendex: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Couldn't reach Gutendex: {exc}"
         return []
     except ValueError as exc:
-        _last_error = f"Gutendex returned an unexpected response: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Gutendex returned an unexpected response: {exc}"
         return []
 
     results = []

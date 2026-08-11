@@ -24,6 +24,7 @@ import re
 
 import groq
 import requests
+import streamlit as st
 from dotenv import load_dotenv
 
 from logic import book_db, book_matcher, enrichment, recommendation_engine, wikipedia
@@ -33,12 +34,14 @@ load_dotenv()
 CLASSIFY_MODEL = "llama-3.3-70b-versatile"
 CHAT_MODEL = "llama-3.3-70b-versatile"
 
-_last_error = None
+# st.session_state, not a module global -- see logic/book_api.py's
+# _LAST_ERROR_KEY comment for why.
+_LAST_ERROR_KEY = "chatbot_last_error"
 _MIN_COVER_BYTES = 500
 
 
 def get_last_error():
-    return _last_error
+    return st.session_state.get(_LAST_ERROR_KEY)
 
 
 def is_configured() -> bool:
@@ -96,8 +99,7 @@ def classify_message(message: str, current_book: dict | None, history: list) -> 
     on any failure (missing key, network error, bad JSON) -- a
     classification failure degrades to plain conversation, never crashes
     the chat."""
-    global _last_error
-    _last_error = None
+    st.session_state[_LAST_ERROR_KEY] = None
 
     fallback = {"entity_type": "general", "title": None, "author": None,
                 "character_name": None, "series_name": None,
@@ -120,7 +122,7 @@ def classify_message(message: str, current_book: dict | None, history: list) -> 
         content = resp.choices[0].message.content
         parsed = json.loads(_extract_json_object(content))
     except Exception as exc:
-        _last_error = f"Couldn't classify message: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Couldn't classify message: {exc}"
         return fallback
 
     if not isinstance(parsed, dict):
@@ -289,8 +291,7 @@ def _build_system_prompt(dna: dict, library_summary: str, entity: dict, retrieve
 def stream_reply(conversation: list, dna: dict, library_summary: str, entity: dict, retrieved: dict | None):
     """Generator yielding text chunks for st.write_stream(). On failure,
     yields a single explanatory message instead of raising."""
-    global _last_error
-    _last_error = None
+    st.session_state[_LAST_ERROR_KEY] = None
 
     if not is_configured():
         yield "I can't chat yet — no Groq API key is set. Add GROQ_API_KEY to your .env file to turn me on."
@@ -305,15 +306,15 @@ def stream_reply(conversation: list, dna: dict, library_summary: str, entity: di
             stream=True, timeout=60,
         )
     except groq.RateLimitError:
-        _last_error = "Groq's rate limit was hit."
+        st.session_state[_LAST_ERROR_KEY] = "Groq's rate limit was hit."
         yield "I'm getting rate-limited right now — try again in a moment."
         return
     except groq.APIStatusError as exc:
-        _last_error = f"Groq request failed ({exc.status_code}): {exc.message}"
+        st.session_state[_LAST_ERROR_KEY] = f"Groq request failed ({exc.status_code}): {exc.message}"
         yield f"Something went wrong reaching Groq: {exc.message}"
         return
     except groq.APIConnectionError as exc:
-        _last_error = f"Couldn't reach Groq: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Couldn't reach Groq: {exc}"
         yield f"Something went wrong reaching Groq: {exc}"
         return
     except Exception as exc:
@@ -321,7 +322,7 @@ def stream_reply(conversation: list, dna: dict, library_summary: str, entity: di
         # PermissionError surfacing from the local network/security stack
         # (antivirus HTTPS interception, VPN, etc.) during the TLS handshake,
         # which groq.APIConnectionError does not wrap.
-        _last_error = f"Couldn't reach Groq: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Couldn't reach Groq: {exc}"
         yield f"Something went wrong reaching Groq: {exc}"
         return
 
@@ -333,11 +334,11 @@ def stream_reply(conversation: list, dna: dict, library_summary: str, entity: di
                 got_any = True
                 yield delta
     except Exception as exc:
-        _last_error = f"Groq stream dropped: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Groq stream dropped: {exc}"
         if not got_any:
             yield f"Something went wrong reaching Groq: {exc}"
         return
 
     if not got_any:
-        _last_error = "Groq returned no content."
+        st.session_state[_LAST_ERROR_KEY] = "Groq returned no content."
         yield "Hmm, I didn't get a response that time — try asking again."

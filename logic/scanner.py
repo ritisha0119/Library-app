@@ -38,6 +38,49 @@ def is_available() -> bool:
     return _TESSERACT_READY
 
 
+def _ocr_best_orientation(image: Image.Image) -> str:
+    """Real spine text is printed running vertically, not horizontally --
+    but Tesseract's default page segmentation assumes normally-oriented
+    text and, given a photo where the only text runs sideways, reads it as
+    near-total garbage rather than failing outright. That garbage then goes
+    to the AI identification step, which (asked to name a real book from
+    whatever text it's given) confidently guesses an unrelated real book/
+    author that happens to fit the noise -- a wrong, high-confidence match
+    with no obvious warning sign, rather than a clear "couldn't read this."
+
+    Tried and confirmed directly: OCRing the same spine at 0/90/180/270 and
+    comparing Tesseract's own per-word confidence (from image_to_data, not
+    a guess) reliably separates the garbage orientations (~44% mean
+    confidence) from the correct one (~95%), so this tries all four and
+    keeps whichever the OCR engine itself was actually confident about.
+    Falls back to the original, un-rotated single pass if every rotation
+    comes back with no confident words at all (e.g. a genuinely blank or
+    unreadable photo) -- never worse than the old behavior in that case."""
+    best_text, best_score = "", -1.0
+    for angle in (0, 90, 180, 270):
+        rotated = image.rotate(angle, expand=True) if angle else image
+        try:
+            data = pytesseract.image_to_data(rotated, output_type=pytesseract.Output.DICT)
+        except Exception:
+            continue
+        confidences = [float(c) for c in data.get("conf", []) if str(c) not in ("-1", "")]
+        if not confidences:
+            continue
+        score = sum(confidences) / len(confidences)
+        if score > best_score:
+            try:
+                text = pytesseract.image_to_string(rotated)
+            except Exception:
+                continue
+            best_text, best_score = text, score
+    if best_score < 0:
+        try:
+            return pytesseract.image_to_string(image)
+        except Exception:
+            return ""
+    return best_text
+
+
 def extract_raw_text(image: Image.Image) -> str:
     """Runs OCR on a bookshelf photo and returns the full raw text block, untouched.
 
@@ -48,7 +91,7 @@ def extract_raw_text(image: Image.Image) -> str:
     if not _TESSERACT_READY:
         return ""
     try:
-        return pytesseract.image_to_string(image)
+        return _ocr_best_orientation(image)
     except Exception:
         return ""
 
@@ -64,7 +107,7 @@ def extract_text_guesses(image: Image.Image):
         return []
 
     try:
-        raw_text = pytesseract.image_to_string(image)
+        raw_text = _ocr_best_orientation(image)
     except Exception:
         return []
 

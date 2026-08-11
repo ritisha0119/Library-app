@@ -9,23 +9,28 @@ check the response. Set GOOGLE_BOOKS_API_KEY in .env for a private quota instead
 import os
 
 import requests
+import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
 
 SEARCH_URL = "https://www.googleapis.com/books/v1/volumes"
 
-_last_error = None
+# A module-level global here would be shared across every concurrent user's
+# session (Streamlit runs all sessions as threads in one process), so a
+# search failing for User A could show User A's error message to User B, or
+# vice versa, depending on request interleaving -- st.session_state is the
+# per-session-isolated equivalent.
+_LAST_ERROR_KEY = "book_api_last_error"
 
 
 def get_last_error():
     """Returns a human-readable message for the most recent failed search, or None."""
-    return _last_error
+    return st.session_state.get(_LAST_ERROR_KEY)
 
 
 def search_books(query: str, max_results: int = 8):
-    global _last_error
-    _last_error = None
+    st.session_state[_LAST_ERROR_KEY] = None
 
     if not query or not query.strip():
         return []
@@ -45,7 +50,7 @@ def search_books(query: str, max_results: int = 8):
     try:
         resp = requests.get(SEARCH_URL, params=params, timeout=10)
     except requests.RequestException as exc:
-        _last_error = f"Couldn't reach Google Books: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Couldn't reach Google Books: {exc}"
         return []
 
     if resp.status_code != 200:
@@ -54,13 +59,13 @@ def search_books(query: str, max_results: int = 8):
         except ValueError:
             message = resp.text[:200]
         if resp.status_code == 429:
-            _last_error = (
+            st.session_state[_LAST_ERROR_KEY] = (
                 "Google Books' free daily quota has been used up on this network. "
                 "Add your own GOOGLE_BOOKS_API_KEY to .env to get a private quota "
                 "(see README.md)."
             )
         else:
-            _last_error = f"Google Books API error ({resp.status_code}): {message}"
+            st.session_state[_LAST_ERROR_KEY] = f"Google Books API error ({resp.status_code}): {message}"
         return []
 
     data = resp.json()

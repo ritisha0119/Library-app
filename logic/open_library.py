@@ -5,14 +5,19 @@ Open Library's catalog sometimes has books Google Books' free tier misses.
 """
 
 import requests
+import streamlit as st
 
 SEARCH_URL = "https://openlibrary.org/search.json"
 
-_last_error = None
+# st.session_state, not a module global -- see logic/book_api.py's
+# _LAST_ERROR_KEY comment for why a module-level global would leak one
+# concurrent user's error state into another's under Streamlit's
+# one-process-many-sessions threading model.
+_LAST_ERROR_KEY = "open_library_last_error"
 
 
 def get_last_error():
-    return _last_error
+    return st.session_state.get(_LAST_ERROR_KEY)
 
 
 def _cover_url(cover_id):
@@ -20,8 +25,7 @@ def _cover_url(cover_id):
 
 
 def search_books(query: str, max_results: int = 5):
-    global _last_error
-    _last_error = None
+    st.session_state[_LAST_ERROR_KEY] = None
 
     if not query or not query.strip():
         return []
@@ -32,10 +36,10 @@ def search_books(query: str, max_results: int = 5):
         resp.raise_for_status()
         data = resp.json()
     except requests.RequestException as exc:
-        _last_error = f"Couldn't reach Open Library: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Couldn't reach Open Library: {exc}"
         return []
     except ValueError as exc:
-        _last_error = f"Open Library returned an unexpected response: {exc}"
+        st.session_state[_LAST_ERROR_KEY] = f"Open Library returned an unexpected response: {exc}"
         return []
 
     results = []

@@ -22,9 +22,13 @@ local database (logic/book_db.py + logic/recommendation_engine.py).
 import re
 from difflib import SequenceMatcher
 
+import streamlit as st
+
 from logic import book_api, open_library
 
-_last_error = None
+# st.session_state, not a module global -- see logic/book_api.py's
+# _LAST_ERROR_KEY comment for why.
+_LAST_ERROR_KEY = "book_search_last_error"
 
 _STRATEGY_A_BONUS = 0.15
 _CONFIDENCE_THRESHOLD = 0.6
@@ -32,7 +36,7 @@ _MIN_DISTINCT_TITLES = 5
 
 
 def get_last_error():
-    return _last_error
+    return st.session_state.get(_LAST_ERROR_KEY)
 
 
 def _normalize(text: str) -> str:
@@ -64,8 +68,7 @@ def search_books(query: str, max_results: int = 12) -> list:
     """Returns up to `max_results` book dicts (same shape as
     logic/book_api.py's: google_id/title/author/cover_url/genre/isbn/...),
     best match first."""
-    global _last_error
-    _last_error = None
+    st.session_state[_LAST_ERROR_KEY] = None
 
     query = (query or "").strip()
     if not query:
@@ -82,7 +85,7 @@ def search_books(query: str, max_results: int = 12) -> list:
     _merge(results, strategy_b, 0.0, query_norm, seen_ids)
 
     if not results:
-        _last_error = book_api.get_last_error()
+        st.session_state[_LAST_ERROR_KEY] = book_api.get_last_error()
 
     results.sort(key=lambda r: (r["_score"], r.get("ratings_count") or 0), reverse=True)
     distinct_titles = {_normalize(r.get("title", "")) for r in results}
@@ -99,8 +102,8 @@ def search_books(query: str, max_results: int = 12) -> list:
             r["_score"] = _score(query_norm, r, 0.0)
             results.append(r)
         results.sort(key=lambda r: (r["_score"], r.get("ratings_count") or 0), reverse=True)
-        if not results and not _last_error:
-            _last_error = open_library.get_last_error()
+        if not results and not st.session_state.get(_LAST_ERROR_KEY):
+            st.session_state[_LAST_ERROR_KEY] = open_library.get_last_error()
 
     for r in results:
         r.pop("_score", None)

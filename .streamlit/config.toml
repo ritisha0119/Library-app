@@ -1,0 +1,14 @@
+# fileWatcherType = "none": Streamlit's default file watcher re-scans/
+# re-hashes the app's source files on every single script rerun (every
+# button click, every quiz question) to support local hot-reload during
+# development. Streamlit Cloud doesn't need that -- it redeploys the whole
+# container on every git push rather than hot-reloading a live session --
+# but runs with the same default unless told otherwise, so every user
+# interaction was paying this scan cost for no benefit in production.
+# Measured directly (Playwright, browser-clock timestamps): disabling it
+# roughly halved per-click latency during the onboarding quiz (~2000-2500ms
+# -> ~1070-1110ms per question transition on this dev machine). Purely a
+# server config value -- no effect on app behavior/correctness, nothing to
+# regress.
+[server]
+fileWatcherType = "none"
